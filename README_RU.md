@@ -190,6 +190,8 @@ cargo build --release -p liberl-tool
 
 ## Авторы
 
+LiberlTool и LiberlCompare сделали **XaT** ([Xat045](https://github.com/Xat045)) и **Kolendi** ([Kolendi7](https://github.com/Kolendi7)).
+
 В папке `libs` лежат изменённые копии этих библиотек. Вся заслуга за них принадлежит их авторам:
 
 - **Kyuuhachi**, Ingert: `ingert`, `ingert-syntax`.

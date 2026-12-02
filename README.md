@@ -188,6 +188,8 @@ The programs appear in `target\release`. LiberlCompare's `data.dat` is not in th
 
 ## Credits
 
+LiberlTool and LiberlCompare are made by **XaT** ([Xat045](https://github.com/Xat045)) and **Kolendi** ([Kolendi7](https://github.com/Kolendi7)).
+
 This project includes modified copies of these libraries in the `libs` folder. All credit for them goes to their authors:
 
 - **Kyuuhachi**, Ingert: `ingert`, `ingert-syntax`.
