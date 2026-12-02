@@ -1,4 +1,10 @@
 #![allow(dead_code)]
+//! Shared look of the program windows (egui): light and dark theme colors,
+//! fonts, path fields, segmented switches, buttons, dialogs.
+//!
+//! Общее оформление окон программ (egui): цвета светлой и тёмной темы,
+//! шрифты, поля путей, сегментные переключатели, кнопки, диалоги.
+
 #[allow(unused_imports)]
 use liberl_tool::{leprintln, lformat, lprintln};
 
@@ -7,6 +13,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// Cover picture for a background: scaled down and blurred (blurring a small picture is cheap and smooth when stretched).
+///
+/// Обложка для фона: уменьшена и размыта (размытие на маленькой картинке дешёвое, при растяжении сглаживается).
 pub fn blurred_texture(ctx: &egui::Context, name: &str, png: &[u8]) -> Option<egui::TextureHandle> {
 	let img = image::load_from_memory(png).ok()?.to_rgba8();
 	let w = 240u32.min(img.width());
@@ -16,6 +25,13 @@ pub fn blurred_texture(ctx: &egui::Context, name: &str, png: &[u8]) -> Option<eg
 	Some(ctx.load_texture(name, egui::ColorImage::from_rgba_unmultiplied([blur.width() as usize, blur.height() as usize], blur.as_raw()), egui::TextureOptions::LINEAR))
 }
 
+/// Window background from game covers: each game has its own opacity (0..1, rises smoothly under the cursor and fades),
+/// so the covers blend into each other when the cards change quickly. On top is a film of the theme's background color
+/// so the text and cards stay readable: 160 of 255 in the dark theme, 40 in the light one.
+///
+/// Фон окна из обложек игр: у каждой игры своя прозрачность (0..1, плавно растёт под курсором и гаснет), поэтому при
+/// быстрой смене карточек обложки перетекают одна в другую. Сверху — плёнка цвета фона темы, чтобы текст и карточки
+/// читались: в тёмной теме 160 из 255, в светлой 40 (светлые обложки под белой плёнкой пропадают).
 pub fn picker_backdrops(ui: &Ui, rect: Rect, layers: &[(&egui::TextureHandle, f32)], bg: Color32) {
 	let mut top = 0.0f32;
 	let mut order: Vec<&(&egui::TextureHandle, f32)> = layers.iter().filter(|l| l.1 > 0.0).collect();
@@ -31,6 +47,11 @@ pub fn picker_backdrops(ui: &Ui, rect: Rect, layers: &[(&egui::TextureHandle, f3
 	}
 }
 
+/// Game selection screen background: the cover of the game under the cursor, each game fading in on its own (0.4 s),
+/// so they blend when switching quickly; the header and the bottom panel over the cover are semi-transparent.
+///
+/// Экран выбора игры — фон: обложка игры под курсором, у каждой игры своё плавное появление (0,4 с), при быстрой смене
+/// они перетекают; шапка и нижняя панель под обложкой полупрозрачные. Одинаково во всех редакторах сохранений.
 pub fn picker_bg(ui: &Ui, p: &Pal, full: Rect, covers: &[Option<egui::TextureHandle>], hovered: Option<usize>) -> (Rect, Rect) {
 	let fades: Vec<f32> = (0..covers.len()).map(|i| ui.ctx().animate_bool_with_time(egui::Id::new(("picker_bg", i)), hovered == Some(i) && covers[i].is_some(), 0.4)).collect();
 	let layers: Vec<(&egui::TextureHandle, f32)> = covers.iter().zip(&fades).filter_map(|(t, f)| t.as_ref().map(|t| (t, *f))).collect();
@@ -49,15 +70,26 @@ pub fn picker_bg(ui: &Ui, p: &Pal, full: Rect, covers: &[Option<egui::TextureHan
 	(head, foot)
 }
 
+/// Game card on the selection screen.
+///
+/// Карточка игры на экране выбора.
 pub struct PickCard<'a> {
 	pub cover: Option<&'a egui::TextureHandle>,
 	pub arc: &'a str,
 	pub title: &'a str,
 	pub color: Color32,
 	pub selected: bool,
+	/// the game is released: the card can be chosen
+	///
+	/// игра вышла — карточку можно выбрать
 	pub ready: bool,
 }
 
+/// Draws a card: the cover on top (height `art_h`), the arc and the name below it, and a Continue button on the
+/// selected one (its rectangle is returned: a click there opens the game); frame and fill under the cursor in the game's color.
+///
+/// Нарисовать карточку: обложка сверху (высота `art_h`), под ней арка и название, у выбранной — кнопка «Продолжить»
+/// (её место возвращается: щелчок по нему открывает игру); рамка и заливка под курсором — цветом игры.
 pub fn picker_card(ui: &Ui, p: &Pal, r: Rect, art_h: f32, c: &PickCard, hovered: bool) -> Option<Rect> {
 	let hovered = hovered && c.ready;
 	let pt = ui.painter();
@@ -107,6 +139,9 @@ pub fn picker_card(ui: &Ui, p: &Pal, r: Rect, art_h: f32, c: &PickCard, hovered:
 	go
 }
 
+/// The "→" arrow of the card button, drawn with lines (the program font may not have it).
+///
+/// Стрелка «→» кнопки карточки (линиями: в шрифте программы её может не быть).
 fn paint_arrow_right(pt: &egui::Painter, c: Pos2, col: Color32) {
 	let s = Stroke::new(1.8_f32, col);
 	pt.line_segment([c + Vec2::new(-6.0, 0.0), c + Vec2::new(6.0, 0.0)], s);
@@ -114,6 +149,9 @@ fn paint_arrow_right(pt: &egui::Painter, c: Pos2, col: Color32) {
 	pt.line_segment([c + Vec2::new(1.5, 4.5), c + Vec2::new(6.0, 0.0)], s);
 }
 
+/// Cover filling the whole `rect` (the rest is cropped) with opacity `t`.
+///
+/// Обложка на весь `rect` (лишнее обрезается) с прозрачностью `t`.
 fn picker_image(ui: &Ui, rect: Rect, tex: &egui::TextureHandle, t: f32) {
 	let ts = tex.size_vec2();
 	let (want, have) = (rect.width() / rect.height().max(1.0), ts.x / ts.y.max(1.0));
@@ -190,6 +228,9 @@ pub struct Pal {
 	pub ok: Color32,
 	pub ok_strong: Color32,
 	pub warn: Color32,
+	/// a weaker warning (orange) and gold (rank A, folders)
+	///
+	/// предупреждение послабее (оранжевый) и золото (ранг A, папки)
 	pub caution: Color32,
 	pub gold: Color32,
 }
@@ -198,6 +239,9 @@ fn hex(v: u32) -> Color32 {
 	Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
+/// Text color with opacity over a background, already blended into an opaque color.
+///
+/// Цвет текста с прозрачностью поверх фона (как rgba в макете) — уже смешанный, без прозрачности.
 fn over(fg: Color32, bg: Color32, a: f32) -> Color32 {
 	let m = |f: u8, b: u8| (f as f32 * a + b as f32 * (1.0 - a)).round() as u8;
 	Color32::from_rgb(m(fg.r(), bg.r()), m(fg.g(), bg.g()), m(fg.b(), bg.b()))
@@ -259,6 +303,9 @@ impl Pal {
 	}
 }
 
+/// Common egui visual settings for the palette.
+///
+/// Общие визуальные настройки egui под палитру.
 pub fn apply_visuals(ctx: &egui::Context, p: &Pal) {
 	let mut v = if p.dark { egui::Visuals::dark() } else { egui::Visuals::light() };
 	v.override_text_color = Some(p.text);
@@ -319,6 +366,11 @@ pub fn apply_visuals(ctx: &egui::Context, p: &Pal) {
 	});
 }
 
+/// Fonts: the text uses Segoe UI, headings Segoe UI Semibold, the log and file names Consolas (if they are installed),
+/// because the design font has no Cyrillic.
+///
+/// Barlow из макета не содержит кириллицы, поэтому, как и предусмотрено макетом без встраивания,
+/// текст — Segoe UI, заголовки — Segoe UI Semibold, журнал и файлы — Consolas (если есть в системе).
 pub fn setup_fonts(ctx: &egui::Context) {
 	let read = |names: &[&str]| -> Option<Vec<u8>> {
 		let win = std::env::var("WINDIR").map(|w| PathBuf::from(w).join("Fonts")).unwrap_or_else(|_| PathBuf::from("C:\\Windows\\Fonts"));
@@ -397,6 +449,9 @@ pub fn setup_fonts(ctx: &egui::Context) {
 	ctx.set_fonts(fd);
 }
 
+/// Pointing-hand cursor over number fields (egui's DragValue would show a left-right cursor). Call once at start.
+///
+/// Над полем числа — курсор «палец» (у DragValue egui ставит «влево-вправо»). Вызвать один раз при запуске.
 pub fn number_cursor(ctx: &egui::Context) {
 	ctx.on_end_pass("number_cursor", std::sync::Arc::new(|ctx: &egui::Context| {
 		ctx.output_mut(|o| {
@@ -407,11 +462,17 @@ pub fn number_cursor(ctx: &egui::Context) {
 	}));
 }
 
+/// vertical shift of the "num" font glyphs (fraction of the size; minus is up)
+///
+/// сдвиг знаков шрифта «num» (доля размера; минус — вверх)
 pub const NUM_Y: f32 = -0.10;
 
 pub fn f_body(size: f32) -> FontId {
 	FontId::new(size, FontFamily::Proportional)
 }
+/// "num" font: glyphs centered in the field (number fields, names in item cells)
+///
+/// шрифт «num» — знаки по центру поля (поля чисел, названия в ячейках предметов)
 pub fn f_num(size: f32) -> FontId {
 	FontId::new(size, FontFamily::Name("num".into()))
 }
@@ -477,6 +538,12 @@ pub fn paint_icon(ui: &Ui, name: &str, rect: Rect, color: Color32) {
 	ui.painter().image(tex.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), color);
 }
 
+/// Icon rasterized exactly at `px` screen pixels. Its own cache by (name, size): egui's image loader keeps one texture
+/// per file regardless of size, so an icon first drawn at another size would be stretched and blurry.
+///
+/// Значок, растеризованный ровно под `px` пикселей экрана. Свой кэш по (имя, размер): загрузчик картинок egui
+/// запоминает текстуру один раз на файл, без учёта размера, — и значок, впервые нарисованный другим размером,
+/// потом растягивался и мылился.
 fn icon_texture(ctx: &egui::Context, name: &str, px: u32) -> egui::TextureHandle {
 	let id = egui::Id::new(("icon_tex", name, px));
 	if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
@@ -495,12 +562,18 @@ fn icon_texture(ctx: &egui::Context, name: &str, px: u32) -> egui::TextureHandle
 	t
 }
 
+/// Field caption: 11 px, capitals, letter spacing 0.08em, muted.
+///
+/// Подпись поля: 11 px, прописные, разрядка 0.08em, приглушённая.
 pub fn caps_job(text: &str, color: Color32) -> egui::text::LayoutJob {
 	let mut job = egui::text::LayoutJob::default();
 	job.append(&text.to_uppercase(), 0.0, egui::TextFormat { font_id: f_body(11.0), color, extra_letter_spacing: 0.9, ..Default::default() });
 	job
 }
 
+/// One line of text, cut with an ellipsis to fit the width.
+///
+/// Текст одной строкой, обрезанный многоточием по ширине.
 pub fn paint_text_clipped(ui: &Ui, rect: Rect, text: &str, font: FontId, color: Color32, align: Align2) {
 	let mut job = egui::text::LayoutJob::single_section(text.to_string(), egui::TextFormat { font_id: font, color, ..Default::default() });
 	job.wrap = egui::text::TextWrapping { max_width: rect.width().max(1.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
@@ -509,6 +582,9 @@ pub fn paint_text_clipped(ui: &Ui, rect: Rect, text: &str, font: FontId, color: 
 	ui.painter().with_clip_rect(rect).galley(pos, g, color);
 }
 
+/// Path field without a button (the Browse button is separate). Returns true if the text changed.
+///
+/// Поле пути без кнопки (кнопка «Обзор» — отдельно рядом). Возвращает true, если текст изменился.
 pub fn path_input(ui: &mut Ui, p: &Pal, id: &str, value: &mut String, size: Vec2, hint: &str, enabled: bool) -> bool {
 	let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
 	ui.painter().rect(rect, 8, p.surface, Stroke::new(1.0, p.div), StrokeKind::Inside);
@@ -526,12 +602,23 @@ pub fn path_input(ui: &mut Ui, p: &Pal, id: &str, value: &mut String, size: Vec2
 	child.add(te).changed()
 }
 
+/// Used slot in the "Write to slot" window.
+///
+/// Занятый слот в окне «Записать в слот».
 pub struct UsedSlot {
 	pub title: String,
 	pub when: String,
+	/// the folder holds something other than a save (the game's own data): writing there is not allowed
+	///
+	/// папка занята не сохранением (данные самой игры) — писать туда нельзя
 	pub locked: bool,
 }
 
+/// The "Write to slot" window: suggests the first free number; one can be chosen in the list or typed in;
+/// a used one is overwritten (the caller makes a backup first).
+///
+/// Окно «Записать в слот»: предлагается первый свободный номер, можно выбрать в списке или
+/// вписать; занятый — перезаписать (вызывающий сначала делает копию).
 pub struct SlotPick {
 	pub num: u32,
 	first: Option<u32>,
@@ -541,6 +628,9 @@ pub struct SlotPick {
 }
 
 impl SlotPick {
+	/// `range`: slot numbers as the program shows them; None if there are no free ones and nothing to choose.
+	///
+	/// `range` — номера слотов, как их показывает программа; None — свободных нет и выбрать нечего.
 	pub fn new(range: (u32, u32), used: BTreeMap<u32, UsedSlot>) -> SlotPick {
 		let first = (range.0..=range.1).find(|n| !used.contains_key(n));
 		SlotPick { num: first.unwrap_or(range.0), first, range, used, scroll: true }
@@ -555,6 +645,9 @@ impl SlotPick {
 	}
 }
 
+/// Shows the window; Some(Some(n)) writes to slot n, Some(None) closes it.
+///
+/// Показать окно; Some(Some(n)) — записать в слот n, Some(None) — закрыть.
 pub fn slot_pick_window(ctx: &egui::Context, p: &Pal, s: &mut SlotPick, backup_note: &str) -> Option<Option<u32>> {
 	let mut out = None;
 	let (warn, green) = (p.caution, p.ok_strong);
@@ -654,14 +747,25 @@ fn trn(ru: &'static str, en: &'static str, n: u32) -> String {
 	format!("{} {n}", tr(ru, en))
 }
 
+/// Icon from an atlas: the texture and the area in it.
+///
+/// Значок из атласа: текстура и область в ней.
 pub type Cell = (egui::TextureId, Rect);
 
+/// Row of a rank table: name, threshold, rewards (icon, name).
+///
+/// Строка таблицы рангов: название, порог, награды (значок, название).
 pub struct RankRow {
 	pub name: String,
 	pub pts: u32,
 	pub rewards: Vec<(Option<Cell>, String)>,
 }
 
+/// Rank table: rank and points centered, the icon at the right edge of its column, the reward name;
+/// lines only between ranks; two rewards one under the other; the current rank is highlighted.
+///
+/// Таблица рангов: ранг и очки по центру, значок у правого края своего столбца, название
+/// награды; линии только между рангами; две награды — друг под другом; текущий ранг подсвечен.
 pub fn rank_table(ui: &mut Ui, p: &Pal, title: &str, unit: &str, rows: &[RankRow], cur: Option<usize>) {
 	const LH: f32 = 25.0;
 	const ICON: f32 = 22.0;
@@ -709,8 +813,16 @@ pub fn rank_table(ui: &mut Ui, p: &Pal, title: &str, unit: &str, rows: &[RankRow
 	}
 }
 
+/// width of the reward column in Achievements (rewards are centered in it)
+///
+/// ширина столбца награды в «Достижениях» (награды — по центру столбца)
 const REWARD_W: f32 = 380.0;
 
+/// Header of an achievement section: arrow, name, count, and "Reward" above the reward column when open;
+/// a click on the bar collapses or expands it.
+///
+/// Заголовок раздела достижений: стрелка, название, число, у открытого — «Reward» над столбцом наград; щелчок по полосе —
+/// свернуть / развернуть.
 pub fn ach_head(ui: &mut Ui, p: &Pal, open: bool, title: &str, count: usize) -> bool {
 	let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
 	let pt = ui.painter();
@@ -724,14 +836,28 @@ pub fn ach_head(ui: &mut Ui, p: &Pal, open: bool, title: &str, count: usize) -> 
 	resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() || hit
 }
 
+/// Achievement row: a box, the name and a thin progress bar under it, centered vertically; the rewards centered in the
+/// column on the right, several of them one under the other.
+///
+/// Строка достижения: квадрат, название, тонкая полоса счётчика под ним — по середине строки; награды — по центру столбца
+/// справа, несколько — друг под другом.
 pub struct AchRow<'a> {
 	pub id: egui::Id,
 	pub done: bool,
 	pub name: &'a str,
 	pub rewards: &'a [(Option<Cell>, String, u32)],
+	/// counter and goal; None if there is no counter
+	///
+	/// счётчик и цель; None — счётчика нет
 	pub counter: Option<(u32, u32)>,
+	/// the counter can be dragged
+	///
+	/// счётчик можно тянуть
 	pub slider: bool,
 	pub tip: &'a str,
+	/// icons of the game's box (empty, ticked); None means drawn
+	///
+	/// значки квадрата игры (пустой, с галкой); None — рисованный
 	pub check: Option<(Cell, Cell)>,
 }
 
@@ -805,6 +931,9 @@ pub fn ach_row(ui: &mut Ui, p: &Pal, a: &AchRow) -> AchAct {
 	act
 }
 
+/// Checkbox mark (the same in all programs): 2 tick, 1 partial (a dash), 0 empty.
+///
+/// Квадрат-отметка (одинаковая во всех программах): 2 — галка, 1 — неполная запись (черта), 0 — пусто.
 pub fn tick(ui: &mut Ui, state: u8) -> Response {
 	let (r, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
 	paint_tick(ui, r.shrink(3.0), state, resp.hovered());
@@ -812,6 +941,9 @@ pub fn tick(ui: &mut Ui, state: u8) -> Response {
 	resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// Drawing in game screen points: `o` is where point `base` is on screen, `k` is the scale.
+///
+/// Рисование в точках экрана игры: `o` — где на экране точка `base`, `k` — масштаб.
 pub struct Canvas<'a> {
 	pub pt: egui::Painter,
 	pub tex: &'a egui::TextureHandle,
@@ -827,13 +959,22 @@ impl Canvas<'_> {
 	pub fn rect(&self, x0: f32, y0: f32, x1: f32, y1: f32) -> Rect {
 		Rect::from_min_max(self.at(x0, y0), self.at(x1, y1))
 	}
+	/// part of the sheet taken by piece `s` = [x0, y0, x1, y1]
+	///
+	/// доля листа, которую занимает кусок `s` = [x0, y0, x1, y1]
 	pub fn uv(&self, s: [f32; 4]) -> Rect {
 		let z = self.tex.size_vec2();
 		Rect::from_min_max(Pos2::new(s[0] / z.x, s[1] / z.y), Pos2::new(s[2] / z.x, s[3] / z.y))
 	}
+	/// piece `s` = [x0, y0, x1, y1] of the sheet into rectangle `r`
+	///
+	/// кусок листа `s` = [x0, y0, x1, y1] в прямоугольник `r`
 	pub fn img(&self, s: [f32; 4], r: Rect) {
 		self.pt.image(self.tex.id(), r, self.uv(s), Color32::WHITE);
 	}
+	/// piece of the sheet at 1:1 with its top-left corner at (x, y)
+	///
+	/// кусок листа 1:1 с левым верхним углом в (x, y)
 	pub fn piece(&self, s: [f32; 4], x: f32, y: f32) {
 		self.img(s, self.rect(x, y, x + s[2] - s[0], y + s[3] - s[1]));
 	}
@@ -844,14 +985,23 @@ impl Canvas<'_> {
 	pub fn text(&self, x: f32, y: f32, a: Align2, t: &str, size: f32, col: Color32, semi: bool) {
 		self.pt.text(self.at(x, y), a, t, self.font(size, semi), col);
 	}
+	/// the same, but no wider than `w` game points
+	///
+	/// то же, но не шире `w` точек игры
 	#[allow(clippy::too_many_arguments)]
 	pub fn fit(&self, x: f32, y: f32, a: Align2, t: &str, size: f32, w: f32, col: Color32, semi: bool) {
 		let full = self.pt.layout_no_wrap(t.to_string(), self.font(size, semi), col).size().x;
 		self.text(x, y, a, t, size * (w * self.k / full.max(1.0)).min(1.0), col, semi);
 	}
+	/// tick on a colored bar: white outline
+	///
+	/// галочка на цветной полосе: белый контур
 	pub fn check(&self, r: Rect, on: bool) {
 		tick_box(&self.pt, r, if on { 2 } else { 0 }, Some(hex(0xececec)), tick_color(true));
 	}
+	/// tick on paper: gray outline (as in the game's notebook); `drawn` means the box is already in the picture
+	///
+	/// галочка на бумаге: серый контур (как в блокноте игры); `drawn` — квадрат уже есть на рисунке
 	pub fn check_paper(&self, r: Rect, on: bool, drawn: bool) {
 		tick_box(&self.pt, r, if on { 2 } else { 0 }, (!drawn).then(|| hex(0x676767)), tick_color(false));
 	}
@@ -864,6 +1014,9 @@ pub fn paint_tick(ui: &Ui, b: Rect, state: u8, hovered: bool) {
 	}
 }
 
+/// Tick color: blue in all programs, green in the save editors (`tick_green`).
+///
+/// Цвет галки: синий во всех программах, зелёный — в редакторах сохранений (`tick_green`).
 static TICK_GREEN: AtomicBool = AtomicBool::new(false);
 
 pub fn tick_green() {
@@ -879,10 +1032,16 @@ fn tick_color(dark: bool) -> Color32 {
 	})
 }
 
+/// Pictures needed one at a time (enemy portraits, fish): loaded when shown, the last `KEEP` stay in memory.
+///
+/// Картинки, которые нужны по одной (портреты врагов, рыбы): загружаются при показе, в памяти — последние `KEEP`.
 #[derive(Default)]
 pub struct Pics(std::cell::RefCell<std::collections::HashMap<String, (Option<egui::TextureHandle>, u64)>>);
 
 impl Pics {
+	/// about one screenful with a margin
+	///
+	/// столько видно на одном экране с запасом
 	const KEEP: usize = 48;
 
 	pub fn get(&self, ctx: &egui::Context, name: &str, opt: egui::TextureOptions, conv: fn(&image::RgbaImage) -> egui::ColorImage, load: impl FnOnce() -> Option<Vec<u8>>) -> Option<egui::TextureHandle> {
@@ -902,10 +1061,18 @@ impl Pics {
 		t
 	}
 
+	/// Picture from data.dat by its name there (conv is `premultiplied` or `plain`).
+	///
+	/// Картинка из data.dat по её имени в нём (conv — `premultiplied` или `plain`).
 	pub fn pack(&self, ctx: &egui::Context, name: &str, opt: egui::TextureOptions, conv: fn(&image::RgbaImage) -> egui::ColorImage) -> Option<egui::TextureHandle> {
 		self.get(ctx, name, opt, conv, || liberl_tool::pack::get(name))
 	}
 
+	/// Picture from data.dat, scaled down in advance (Lanczos) to exactly `side` screen points (× window scale), without
+	/// mip levels: with mip levels a portrait was blended with a half-size copy and looked blurry. Each size is its own texture.
+	///
+	/// Картинка из data.dat, заранее уменьшенная (Lanczos) точно до `side` точек на экране (× масштаб окна), без
+	/// mip-уровней: с mip-уровнями портрет смешивался с копией вдвое меньше и выходил «мыльным». Каждый размер — своя текстура.
 	pub fn pack_sized(&self, ctx: &egui::Context, name: &str, side: f32) -> Option<egui::TextureHandle> {
 		let px = (side * ctx.pixels_per_point()).round().max(8.0) as u32;
 		let key = format!("{name}@{px}");
@@ -927,18 +1094,30 @@ impl Pics {
 	}
 }
 
+/// The whole picture.
+///
+/// Вся картинка целиком.
 pub const UV_ALL: Rect = Rect { min: Pos2::ZERO, max: Pos2::new(1.0, 1.0) };
 
+/// Pixels as they are (egui multiplies the alpha).
+///
+/// Точки как есть (прозрачность умножает egui).
 pub fn plain(img: &image::RgbaImage) -> egui::ColorImage {
 	egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw())
 }
 
+/// Alpha premultiplied as in the game (from_rgba_unmultiplied does it in linear color, which makes semi-transparent areas lighter).
+///
+/// Прозрачность умножается как в игре (from_rgba_unmultiplied делает это в линейном цвете — полупрозрачное светлее).
 pub fn premultiplied(img: &image::RgbaImage) -> egui::ColorImage {
 	let mul = |v: u8, a: u8| (v as u16 * a as u16 / 255) as u8;
 	let pixels = img.pixels().map(|q| Color32::from_rgba_premultiplied(mul(q[0], q[3]), mul(q[1], q[3]), mul(q[2], q[3]), q[3])).collect();
 	egui::ColorImage { size: [img.width() as usize, img.height() as usize], pixels }
 }
 
+/// Bar at the top of the window when something is wrong with data.dat.
+///
+/// Полоса вверху окна, если с data.dat что-то не так (сохранение при этом править можно).
 pub fn data_warning(ctx: &egui::Context, p: &Pal) {
 	if !cfg!(test) {
 		data_bar(ctx, p, liberl_tool::pack::state());
@@ -958,11 +1137,19 @@ pub fn data_bar(ctx: &egui::Context, p: &Pal, state: liberl_tool::pack::State) {
 	});
 }
 
+/// Check mark shared by all programs: a box with rounded corners, transparent inside, with an even outline (white in the
+/// dark theme, gray in the light one); 2 is a tick, 1 a dash (partial).
+///
+/// Отметка — одна на все программы: прозрачный внутри квадрат с закруглёнными углами и ровным контуром (в тёмной теме белым, в
+/// светлой серым); 2 — галка, 1 — черта (частично).
 pub fn tick_mark(pt: &egui::Painter, b: Rect, state: u8) {
 	let dark = pt.ctx().style().visuals.dark_mode;
 	tick_box(pt, b, state, Some(hex(if dark { 0xececec } else { 0x7c8084 })), tick_color(dark));
 }
 
+/// The same with the outline and tick color given by the caller (None: no outline).
+///
+/// То же с контуром и цветом галки по месту (None — без контура).
 pub fn tick_box(pt: &egui::Painter, b: Rect, state: u8, edge: Option<Color32>, color: Color32) {
 	let k = pt.ctx().pixels_per_point();
 	let b = Rect::from_min_max((b.min * k).round() / k, (b.max * k).round() / k);
@@ -983,10 +1170,16 @@ pub fn tick_box(pt: &egui::Painter, b: Rect, state: u8, edge: Option<Color32>, c
 	}
 }
 
+/// Border of a list row, shared by all programs.
+///
+/// Граница строки списка — одна на все редакторы.
 pub fn row_border(pt: &egui::Painter, p: &Pal, r: Rect) {
 	pt.rect_stroke(r, 5, Stroke::new(1.5_f32, p.div), StrokeKind::Inside);
 }
 
+/// List row: highlight for the selected row and the one under the cursor, border.
+///
+/// Строка списка: подсветка выбранной и под курсором, граница.
 pub fn list_row(ui: &mut Ui, p: &Pal, h: f32, sel: bool) -> (Rect, Response) {
 	let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::click());
 	if sel || resp.hovered() {
@@ -996,10 +1189,20 @@ pub fn list_row(ui: &mut Ui, p: &Pal, h: f32, sel: bool) -> (Rect, Response) {
 	(r, resp.on_hover_cursor(egui::CursorIcon::PointingHand))
 }
 
+/// Mouse drag speed of a number field: the whole range from 0 to `max` takes about 400 points (at least 0.05 per point).
+///
+/// Скорость перетягивания поля числа мышью: весь путь от 0 до `max` — за ~400 точек (не меньше 0,05 на точку).
 pub fn drag_speed(max: f64) -> f64 {
 	(max / 400.0).max(0.05)
 }
 
+/// Scrolling a list with the middle mouse button, as in a browser: a middle click inside the list sets the anchor;
+/// the farther the cursor from it, the faster it scrolls; another click of any button or Esc stops it. The button can
+/// also be held: releasing it stops. Called on the result of a ScrollArea: `….show(ui, …).middle_scroll(ui)`.
+///
+/// Прокрутка списка средней кнопкой мыши, как в браузере: щелчок колесом внутри списка — точка отсчёта, чем дальше от неё
+/// курсор, тем быстрее; повторный щелчок любой кнопкой или Esc — стоп. Можно и держать кнопку: отпустили — стоп.
+/// Вызывается у результата ScrollArea: `….show(ui, …).middle_scroll(ui)`.
 pub trait MiddleScroll {
 	fn middle_scroll(self, ui: &Ui) -> Self;
 }
@@ -1041,6 +1244,13 @@ impl<R> MiddleScroll for egui::scroll_area::ScrollAreaOutput<R> {
 	}
 }
 
+/// Middle-button scroll marks as in Windows: while the cursor is within `dead` of the anchor, a white circle with an
+/// up arrow, a dot and a down arrow is shown there; farther away the circle disappears and the cursor becomes a ring
+/// with a triangle pointing in the scroll direction. The normal cursor is hidden.
+///
+/// Значки прокрутки средней кнопкой — как в Windows: курсор в пределах `dead` от точки нажатия — там белый круг
+/// со стрелкой вверх, точкой и стрелкой вниз; дальше — круг пропадает, курсор — кольцо с треугольником в сторону
+/// прокрутки. Обычный курсор скрыт.
 pub fn autoscroll_marks(ctx: &egui::Context, anchor: Pos2, dead: f32) {
 	let pos = ctx.input(|i| i.pointer.latest_pos());
 	let pt = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("autoscroll_marks")));
@@ -1049,6 +1259,9 @@ pub fn autoscroll_marks(ctx: &egui::Context, anchor: Pos2, dead: f32) {
 	ctx.request_repaint();
 }
 
+/// Draws the autoscroll_marks icons; `pos` is where the cursor is.
+///
+/// Рисунок значков autoscroll_marks: `pos` — где курсор.
 fn paint_autoscroll(pt: &egui::Painter, anchor: Pos2, pos: Option<Pos2>, dead: f32) {
 	let dy = pos.map_or(0.0, |p| p.y - anchor.y);
 	let ink = Color32::from_rgb(22, 32, 74);
@@ -1070,6 +1283,9 @@ fn paint_autoscroll(pt: &egui::Painter, anchor: Pos2, pos: Option<Pos2>, dead: f
 	}
 }
 
+/// Header of a list section: arrow, name and count on the right, on one baseline.
+///
+/// Заголовок раздела списка: стрелка, название и число справа — на одной строке (общая базовая линия).
 pub fn section_head(ui: &mut Ui, p: &Pal, open: bool, title: &str, count: usize) -> Response {
 	let lay = |t: String, f: FontId, c: Color32| ui.fonts(|x| x.layout_no_wrap(t, f, c));
 	let name = lay(format!("{} {title}", if open { "▾" } else { "▸" }), f_semi(14.0), p.text);
@@ -1085,16 +1301,30 @@ pub fn section_head(ui: &mut Ui, p: &Pal, open: bool, title: &str, count: usize)
 	resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// Party card: size and portrait. Each editor has its own, larger in battle.
+///
+/// Карточка «Отряда»: размер и портрет. Свои у каждого редактора, крупнее в бою.
 #[derive(Clone, Copy)]
 pub struct CardSize {
 	pub size: Vec2,
 	pub face: f32,
 }
 
+/// Portrait size in the texture, by the largest card portrait.
+///
+/// Портрет в текстуре — по самому крупному портрету карточек.
 const FACE: f32 = 84.0;
 
+/// Party portraits: with mip levels, so no pixels show when scaled down.
+///
+/// Портреты «Отряда»: с mip-уровнями — при уменьшении не видно пикселей.
 pub const FACE_TEX: egui::TextureOptions = egui::TextureOptions { magnification: egui::TextureFilter::Linear, minification: egui::TextureFilter::Linear, wrap_mode: egui::TextureWrapMode::ClampToEdge, mipmap_mode: Some(egui::TextureFilter::Linear) };
 
+/// Party portrait as a texture: scaled down in advance with a quality filter (Lanczos) to exactly its screen size
+/// (FACE × window scale), without mip levels, which made portraits blurry.
+///
+/// Портрет «Отряда» как текстура: заранее уменьшен качественным фильтром (Lanczos) точно до размера на экране
+/// (FACE × масштаб окна), без mip-уровней — с ними портреты были «мыльными».
 pub fn face_texture(ctx: &egui::Context, name: String, img: &image::RgbaImage) -> egui::TextureHandle {
 	let px = (FACE * ctx.pixels_per_point()).round().max(16.0) as u32;
 	let img = if img.width() > px || img.height() > px {
@@ -1119,6 +1349,9 @@ fn paint_card(pt: &egui::Painter, p: &Pal, r: Rect, cs: CardSize, tex: Option<&e
 	pt.with_clip_rect(clip(ny + 16.0, 16.0)).text(Pos2::new(r.center().x, ny + 16.0), Align2::CENTER_CENTER, tag, f_body(11.0), col.gamma_multiply(a));
 }
 
+/// Card: a click selects it, dragging moves it.
+///
+/// Карточка: щелчок — выбрать, тянуть — перенести.
 #[allow(clippy::too_many_arguments)]
 pub fn lineup_card(ui: &mut Ui, p: &Pal, cs: CardSize, tex: Option<&egui::TextureHandle>, name: &str, tag: &str, selected: bool, target: bool) -> Response {
 	let (r, resp) = ui.allocate_exact_size(cs.size, Sense::click_and_drag());
@@ -1133,6 +1366,9 @@ pub fn lineup_card(ui: &mut Ui, p: &Pal, cs: CardSize, tex: Option<&egui::Textur
 	resp.on_hover_cursor(egui::CursorIcon::Grab)
 }
 
+/// Semi-transparent copy of a card under the cursor while it is dragged.
+///
+/// Полупрозрачная копия карточки под курсором, пока её тащат.
 pub fn lineup_ghost(ctx: &egui::Context, p: &Pal, cs: CardSize, pos: Pos2, tex: Option<&egui::TextureHandle>, name: &str, tag: &str) {
 	let pt = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("lineup_drag")));
 	let a = 0.85;
@@ -1141,6 +1377,11 @@ pub fn lineup_ghost(ctx: &egui::Context, p: &Pal, cs: CardSize, pos: Pos2, tex: 
 	paint_card(&pt, p, r, cs, tex, name, tag, a);
 }
 
+/// empty party place: "+" in a frame (`dashed` for a dashed one); under the cursor a fill and a bright frame, and while a
+/// card is selected (`armed`) a bright frame on every place where it can go
+///
+/// пустое место «Отряда»: «+» в рамке (`dashed` — пунктир); под курсором — заливка и яркая рамка, а пока выбрана карточка
+/// (`armed`) — яркая рамка у всех мест, куда её можно поставить
 pub fn empty_slot(ui: &Ui, p: &Pal, rect: Rect, dashed: bool, armed: bool) {
 	let over = ui.rect_contains_pointer(rect);
 	let pt = ui.painter();
@@ -1161,11 +1402,19 @@ pub fn empty_slot(ui: &Ui, p: &Pal, rect: Rect, dashed: bool, armed: bool) {
 	pt.text(rect.center(), Align2::CENTER_CENTER, "+", f_semi(26.0), col);
 }
 
+/// Whether a slot matches a number search: the digits of the query are in the slot name ("114" → data0114).
+///
+/// Подходит ли слот под поиск по номеру: цифры запроса входят в цифры имени слота («114» → data0114).
 pub fn slot_matches(name: &str, q: &str) -> bool {
 	let qd: String = q.chars().filter(char::is_ascii_digit).collect();
 	qd.is_empty() || name.chars().filter(char::is_ascii_digit).collect::<String>().contains(&qd)
 }
 
+/// Slot search by number (digits only) with "found N of M" under it. The cross and Esc clear it.
+/// Takes 52 px of height. Returns true if the query changed.
+///
+/// Строка поиска слота по номеру (только цифры) и под ней «найдено N из M». Крестик и Esc очищают.
+/// Занимает 52 px по высоте. Возвращает true, если запрос изменился.
 pub fn slot_search(ui: &mut Ui, p: &Pal, id: &str, q: &mut String, found: usize, total: usize) -> bool {
 	let w = ui.available_width();
 	let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 30.0), Sense::hover());
@@ -1211,6 +1460,9 @@ pub fn slot_search(ui: &mut Ui, p: &Pal, id: &str, q: &mut String, found: usize,
 	changed
 }
 
+/// Search field: frame, magnifier, gray hint, cross (Esc clears). Returns true if the query changed.
+///
+/// Поле поиска: рамка, лупа, серая подсказка, крестик (Esc — очистить). Возвращает true, если запрос изменился.
 #[allow(clippy::too_many_arguments)]
 pub fn search_box(ui: &mut Ui, p: &Pal, id: &str, q: &mut String, hint: &str, w: f32, h: f32, fill: Color32) -> bool {
 	let (rect, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover());
@@ -1234,6 +1486,11 @@ pub fn search_box(ui: &mut Ui, p: &Pal, id: &str, q: &mut String, hint: &str, w:
 	changed
 }
 
+/// Path field: frame, rounding, editable text and a button on the right after a divider.
+/// Returns (the text changed, the button was clicked, the button rectangle).
+///
+/// Поле пути: рамка, скругление, редактируемый текст и кнопка справа за разделителем.
+/// Возвращает (изменился ли текст, нажата ли кнопка, прямоугольник кнопки).
 #[allow(clippy::too_many_arguments)]
 pub fn path_field(ui: &mut Ui, p: &Pal, id: &str, value: &mut String, height: f32, hint: &str, button: &str, highlight: bool, enabled: bool) -> (bool, bool, Rect) {
 	let w = ui.available_width();
@@ -1269,14 +1526,23 @@ pub fn path_field(ui: &mut Ui, p: &Pal, id: &str, value: &mut String, height: f3
 	(resp.changed(), bresp.clicked() && enabled, brect)
 }
 
+/// Width of a line of text.
+///
+/// Ширина строки текста.
 pub fn text_w(ui: &Ui, t: &str, font: FontId) -> f32 {
 	ui.fonts(|f| f.layout_no_wrap(t.to_string(), font, Color32::WHITE).size().x)
 }
 
+/// Width of a `small_button` without an icon.
+///
+/// Ширина `small_button` без значка.
 pub fn small_button_w(ui: &Ui, t: &str) -> f32 {
 	text_w(ui, t, f_body(13.0)) + 24.0
 }
 
+/// Segmented switch in several rows: what doesn't fit moves down, the rows are about equal.
+///
+/// Сегментный переключатель в несколько рядов: не поместившееся в ширину переходит ниже, ряды примерно равные.
 #[allow(clippy::too_many_arguments)]
 pub fn segmented_rows(ui: &mut Ui, p: &Pal, id: &str, items: &[&str], sel: &mut usize, height: f32, radius: u8, font: FontId) -> bool {
 	let w: Vec<f32> = items.iter().map(|t| text_w(ui, t, font.clone()) + 28.0).collect();
@@ -1309,6 +1575,9 @@ pub fn segmented_rows(ui: &mut Ui, p: &Pal, id: &str, items: &[&str], sel: &mut 
 	changed
 }
 
+/// Achievement tabs with a hint on the right; if it doesn't fit, the hint goes to the next line.
+///
+/// Вкладки достижений и подсказка справа; не помещается — подсказка строкой ниже.
 pub fn tabs_with_hint(ui: &mut Ui, p: &Pal, id: &str, items: &[&str], sel: &mut usize, hint: &str) {
 	let tabs: f32 = items.iter().map(|t| text_w(ui, t, f_body(13.0)) + 28.0).sum();
 	let wide = tabs + 30.0 + text_w(ui, hint, f_body(12.0)) <= ui.available_width();
@@ -1325,6 +1594,9 @@ pub fn tabs_with_hint(ui: &mut Ui, p: &Pal, id: &str, items: &[&str], sel: &mut 
 	}
 }
 
+/// Segmented switch. Returns true if the selection changed.
+///
+/// Сегментный переключатель. Возвращает true, если выбор изменился.
 #[allow(clippy::too_many_arguments)]
 pub fn segmented(ui: &mut Ui, p: &Pal, id: &str, items: &[&str], sel: &mut usize, width: Option<f32>, height: f32, radius: u8, font: FontId, tips: &[&str]) -> bool {
 	let pad = 14.0;
@@ -1367,6 +1639,11 @@ pub fn segmented(ui: &mut Ui, p: &Pal, id: &str, items: &[&str], sel: &mut usize
 	changed
 }
 
+/// Tooltip window opened by a click (not by hovering): a click on the element opens it under the element,
+/// the next click anywhere closes it; only one such window is open at a time.
+///
+/// Окно-подсказка по щелчку (вместо наведения): щелчок по элементу открывает его под элементом,
+/// следующий щелчок в любом месте закрывает; открыто только одно такое окно.
 pub fn click_tip(ui: &Ui, resp: &Response, id: impl std::hash::Hash, add: impl FnOnce(&mut Ui)) {
 	let pid = ui.id().with(("click_tip", id));
 	let resp = resp.clone().on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -1379,6 +1656,9 @@ pub fn click_tip(ui: &Ui, resp: &Response, id: impl std::hash::Hash, add: impl F
 	});
 }
 
+/// Small framed button: height h, rounding 7, optional icon.
+///
+/// Небольшая кнопка с рамкой: высота h, скругление 7, необязательная иконка.
 pub fn small_button(ui: &mut Ui, p: &Pal, text: &str, icon_name: Option<&str>, h: f32, enabled: bool, color: Color32) -> Response {
 	let font = f_body(13.0);
 	let tw = ui.fonts(|f| f.layout_no_wrap(text.to_string(), font.clone(), color).size().x);
@@ -1397,6 +1677,9 @@ pub fn small_button(ui: &mut Ui, p: &Pal, text: &str, icon_name: Option<&str>, h
 	if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }
 }
 
+/// Page tabs of the window with a line under them. Height 34. Returns true if another tab was chosen.
+///
+/// Вкладки страниц окна с линией снизу. Высота 34. true — выбрали другую вкладку.
 pub fn page_tabs(ui: &Ui, p: &Pal, x0: f32, x1: f32, y: f32, labels: &[&str], sel: &mut usize) -> bool {
 	let h = 34.0;
 	let mut x = x0;
@@ -1424,6 +1707,9 @@ pub fn page_tabs(ui: &Ui, p: &Pal, x0: f32, x1: f32, y: f32, labels: &[&str], se
 	changed
 }
 
+/// Large action button: icon, title, caption; a progress bar at the bottom while working. Returns true if clicked.
+///
+/// Большая кнопка действия: значок, заголовок, подпись; во время работы снизу полоска прогресса. true — нажали.
 pub fn action_button(ui: &Ui, p: &Pal, rect: Rect, id: &str, icon: &str, title: &str, subtitle: &str, busy: bool, running: bool, prog: Option<f32>) -> bool {
 	let resp = ui.interact(rect, ui.id().with(("main", id)), if busy { Sense::hover() } else { Sense::click() });
 	let painter = ui.painter().with_clip_rect(rect.expand(1.0));
@@ -1445,10 +1731,16 @@ pub fn action_button(ui: &Ui, p: &Pal, rect: Rect, id: &str, icon: &str, title: 
 	clicked
 }
 
+/// Width of a small_button with this label (and an icon if `icon`).
+///
+/// Ширина small_button с такой подписью (и значком, если icon).
 pub fn small_button_width(ui: &Ui, text: &str, icon: bool) -> f32 {
 	ui.fonts(|f| f.layout_no_wrap(text.to_string(), f_body(13.0), Color32::WHITE).size().x) + if icon { 22.0 } else { 0.0 } + 24.0
 }
 
+/// Primary button (accent fill) with an icon left of the label (the icon and label are centered together).
+///
+/// Основная кнопка (заливка акцентом) со значком слева от подписи (значок и подпись — по центру вместе).
 pub fn primary_button_icon(ui: &mut Ui, p: &Pal, text: &str, icon_name: Option<&str>, size: Vec2, radius: u8, font: FontId, enabled: bool) -> Response {
 	let (rect, resp) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
 	let fill = if !enabled { p.accent.gamma_multiply(0.55) } else if resp.hovered() { p.accent_strong } else { p.accent };
@@ -1468,6 +1760,9 @@ pub fn primary_button_icon(ui: &mut Ui, p: &Pal, text: &str, icon_name: Option<&
 	if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp }
 }
 
+/// Checkbox with a label: the same mark as in the lists.
+///
+/// Переключатель с подписью: отметка та же, что в списках.
 pub fn checkbox(ui: &mut Ui, p: &Pal, value: &mut bool, text: &str, size: f32, font: FontId) -> Response {
 	let tw = ui.fonts(|f| f.layout_no_wrap(text.to_string(), font.clone(), p.text).size().x);
 	let (rect, mut resp) = ui.allocate_exact_size(Vec2::new(size + 8.0 + tw, size.max(20.0)), Sense::click());
@@ -1481,11 +1776,17 @@ pub fn checkbox(ui: &mut Ui, p: &Pal, value: &mut bool, text: &str, size: f32, f
 	resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// Theme button: "Dark theme" + moon / "Light theme" + sun.
+///
+/// Кнопка темы: «Тёмная тема» + луна / «Светлая тема» + солнце.
 pub fn theme_button(ui: &mut Ui, p: &Pal, h: f32) -> Response {
 	let (t, i) = if p.dark { (tr("Светлая тема", "Light theme"), "sun") } else { (tr("Тёмная тема", "Dark theme"), "moon") };
 	small_button(ui, p, t, Some(i), h, true, p.text)
 }
 
+/// Drop-down list in the theme's style.
+///
+/// Выпадающий список в оформлении темы.
 pub fn combo(ui: &mut Ui, p: &Pal, id: &str, items: &[String], sel: &mut usize, width: f32, height: f32, radius: u8, font: FontId) -> bool {
 	let mut changed = false;
 	let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
@@ -1521,6 +1822,15 @@ pub fn combo(ui: &mut Ui, p: &Pal, id: &str, items: &[String], sel: &mut usize, 
 	changed
 }
 
+/// File list of the Compare programs: tables by their game names with t_ (no extension), then all JSON files by the
+/// game's folders (scena, battle…), anything else in its own group; the line count on the right; a name filter on top.
+/// `files` is (file key, line count) in data order; `sel` is 0 for nothing, otherwise the index in `files` + 1.
+/// Returns true if another file was chosen.
+///
+/// Список «Файл» Сверок: таблицы — именами из игры с t_ (без расширения), ниже все JSON по
+/// папкам игры (scena, battle…), остальное — своей группой; справа — сколько строк; сверху — фильтр по имени.
+/// `files` — (ключ файла, строк), по порядку данных; `sel` — 0 ничего не выбрано, иначе номер в `files` + 1.
+/// true — выбран другой файл.
 pub fn file_picker(ui: &mut Ui, p: &Pal, id: &str, files: &[(String, usize)], sel: &mut usize, width: f32, height: f32) -> bool {
 	let font = f_body(13.0);
 	let mut changed = false;
@@ -1637,6 +1947,9 @@ pub enum Dialog<A: Clone> {
 	Ask(String, A),
 }
 
+/// Shows a dialog over the window. Returns the action if the user answered Yes.
+///
+/// Показать диалог поверх окна. Возвращает действие, если пользователь ответил «Да».
 pub fn show_dialog<A: Clone>(ctx: &egui::Context, p: &Pal, title: &str, d: &mut Dialog<A>) -> Option<A> {
 	let (text, ask) = match d {
 		Dialog::None => return None,
@@ -1703,6 +2016,11 @@ pub fn open_folder(path: &str) {
 	let _ = std::process::Command::new("xdg-open").arg(p).spawn();
 }
 
+/// Program window, the owner of the file / folder dialogs. Without an owner, Windows sometimes doesn't finish drawing
+/// the dialog's address bar (a black strip with overlapping text).
+///
+/// Окно программы — владелец диалогов выбора файла/папки. Без владельца Windows иногда
+/// не дорисовывает адресную строку диалога (чёрная полоса с наложенным текстом).
 #[cfg(windows)]
 static MAIN_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
@@ -1719,6 +2037,12 @@ pub fn set_dialog_owner(cc: &eframe::CreationContext) {
 	let _ = cc;
 }
 
+/// Windows notification when a long job is done: a toast at the bottom right with a sound, and the taskbar button
+/// flashes while the window is not focused. The tray icon is removed after 20 seconds.
+///
+/// Уведомление Windows по окончании долгой работы: всплывает справа внизу
+/// со звуком, кнопка программы на панели задач мигает, пока окно не в фокусе. Значок в трее —
+/// на 20 секунд, потом убирается сам.
 pub fn notify_done(title: &str, text: &str) {
 	#[cfg(windows)]
 	{
@@ -1796,6 +2120,11 @@ fn with_owner(d: rfd::FileDialog) -> rfd::FileDialog {
 	if h != 0 { d.set_parent(&Owner(h)) } else { d }
 }
 
+/// Folder picker that shows the folder's contents: a file-open dialog with "This folder" in the name field, so Open
+/// takes the shown folder; a file can be chosen too. Returns an existing folder or file.
+///
+/// Выбор папки, в котором видно её содержимое: окно открытия файла, где в поле имени стоит «Эта папка» — «Открыть»
+/// берёт показанную папку; можно выбрать и сам файл. Результат — существующая папка или файл.
 pub fn pick_folder_with_files(start: &str, title: &str) -> Option<PathBuf> {
 	#[cfg(windows)]
 	{
@@ -1832,6 +2161,9 @@ pub fn pick_folder_with_files(start: &str, title: &str) -> Option<PathBuf> {
 	}
 }
 
+/// What was chosen: an existing file or folder as it is; "…\This folder" means the folder where that name was typed.
+///
+/// Что выбрано: существующий файл или папка — как есть; «…\Эта папка» — папка, где это имя введено.
 pub fn picked_path(p: PathBuf) -> Option<PathBuf> {
 	if p.exists() { Some(p) } else { p.parent().filter(|d| d.is_dir()).map(PathBuf::from) }
 }
@@ -1868,6 +2200,12 @@ pub fn pick_files(start: &str, title: &str, filter_name: &str, exts: &[&str], mu
 	}
 }
 
+/// Opens a file at line `line` (from 1): text files (.json, .yaml, .txt) in Notepad++ if it is installed, otherwise
+/// (and for .xlsx) in the default program. Game files are not opened. Ok holds what was used to open it.
+///
+/// Открыть файл на строке `line` (с 1): текстовые (.json, .yaml, .txt) — в Notepad++, если он установлен,
+/// иначе и для остальных (.xlsx) — программой по умолчанию. Файлы игры (.bin, ._dt) не открываются.
+/// Ok — чем открыто.
 pub fn open_at_line(path: &std::path::Path, line: usize) -> Result<String, String> {
 	if path.as_os_str().is_empty() || !path.is_file() {
 		return Err(lformat!("Файл не найден: {}", "File not found: {}", path.display()));
@@ -1900,6 +2238,11 @@ pub fn open_at_line(path: &std::path::Path, line: usize) -> Result<String, Strin
 	Ok(if line > 0 { lformat!("программой по умолчанию (нужная строка — {line})", "with the default program (the line you need is {line})") } else { tr("программой по умолчанию", "with the default program").into() })
 }
 
+/// Opens a table in Excel or WPS at a row: the already open workbook (even with many open) or opens it; the Text
+/// sheet, cell B<row>. A hidden PowerShell does it through COM, so the program doesn't wait.
+///
+/// Таблица в Excel или WPS на нужной строке: уже открытая книга (даже если открыто много таблиц) или
+/// открыть её; лист «Текст», ячейка B<строка>. Делает это скрытый PowerShell через COM — Сверка не ждёт.
 #[cfg(windows)]
 fn open_xlsx_at(path: &std::path::Path, row: usize) -> Result<(), String> {
 	use std::os::windows::process::CommandExt;
@@ -1951,6 +2294,11 @@ fn base64(b: &[u8]) -> String {
 	s
 }
 
+/// Where Notepad++ is installed: the usual folders, otherwise the registry.
+/// VS Code: installed for the user (%LOCALAPPDATA%\Programs) or for everyone (Program Files).
+///
+/// Где установлен Notepad++: обычные папки, иначе запись в реестре.
+/// VS Code: установка для пользователя (%LOCALAPPDATA%\Programs) или для всех (Program Files).
 fn vs_code() -> Option<PathBuf> {
 	let mut c = Vec::new();
 	if let Some(d) = std::env::var_os("LOCALAPPDATA") {
@@ -1993,6 +2341,9 @@ fn notepad_pp() -> Option<PathBuf> {
 	None
 }
 
+/// System "Save as" dialog (with an owner window, like pick_files). None if cancelled.
+///
+/// Системное окно «Сохранить как» (с владельцем, как pick_files). None — отменили.
 pub fn save_file(start: &str, title: &str, name: &str, filter_name: &str, exts: &[&str]) -> Option<PathBuf> {
 	#[cfg(windows)]
 	{
@@ -2009,6 +2360,9 @@ pub fn save_file(start: &str, title: &str, name: &str, filter_name: &str, exts: 
 	}
 }
 
+/// Window icon from a PNG embedded in the program (an accent-colored square if it can't be read).
+///
+/// Значок окна из PNG, встроенного в программу (если не читается — квадрат цвета акцента).
 pub fn icon_from(png: &[u8]) -> egui::IconData {
 	match image::load_from_memory(png) {
 		Ok(im) => {
@@ -2019,6 +2373,9 @@ pub fn icon_from(png: &[u8]) -> egui::IconData {
 	}
 }
 
+/// Window icon: an accent-colored square with rounding 3.
+///
+/// Значок окна: квадрат цвета акцента со скруглением 3 (как в заголовке макета).
 pub fn window_icon() -> egui::IconData {
 	let n = 32usize;
 	let mut rgba = vec![0u8; n * n * 4];
@@ -2036,6 +2393,9 @@ pub fn window_icon() -> egui::IconData {
 	egui::IconData { rgba, width: n as u32, height: n as u32 }
 }
 
+/// Line of the project folder preview: depth, name, section (highlighted), a gray note on the right.
+///
+/// Строка предпросмотра папки проекта: глубина, имя, раздел (выделяется цветом), пояснение серым справа.
 pub struct TreeLine {
 	pub depth: u8,
 	pub name: String,
@@ -2043,6 +2403,9 @@ pub struct TreeLine {
 	pub note: String,
 }
 
+/// Project folder preview (Folder structure step): folders with icons and indents; what doesn't fit becomes "… and N more".
+///
+/// Предпросмотр папки проекта (шаг «Структура папок»): папки со значками и отступами; что не влезло — «… и ещё N».
 pub fn paint_tree(ui: &Ui, p: &Pal, r: Rect, lines: &[TreeLine]) {
 	let painter = ui.painter();
 	painter.rect(r, 10, Color32::TRANSPARENT, Stroke::new(1.0, p.div), StrokeKind::Inside);
@@ -2066,6 +2429,13 @@ pub fn paint_tree(ui: &Ui, p: &Pal, r: Rect, lines: &[TreeLine]) {
 	}
 }
 
+/// Right-click menu of a text field: Cut / Copy / Paste / Select all.
+/// `text` is the field content; a read-only field (`edit` = false) has only Copy and Select all.
+/// Returns true if the text changed (paste or cut).
+///
+/// Меню правой кнопки у текстового поля: «Вырезать / Копировать / Вставить / Выделить всё».
+/// `text` — содержимое поля; у поля только для чтения (`edit` = false) — «Копировать» и «Выделить всё».
+/// Возвращает true, если текст изменился (вставка или вырезание).
 pub fn text_menu(resp: &Response, id: egui::Id, text: &mut String, edit: bool) -> bool {
 	let mut out: Option<(String, usize)> = None;
 	let cur: &str = text;

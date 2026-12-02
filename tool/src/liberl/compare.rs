@@ -1,3 +1,17 @@
+//! Comparison of the original (English, Japanese…) and translated files already decompiled by LiberlTool (.json, .xlsx).
+//!
+//! Lines are matched like this:
+//! - dialogues (.json): by the "template" of the script line (the "code" field without line numbers), aligned as in
+//!   diff, so an extra or missing line doesn't shift the others;
+//! - tables (.xlsx): by ID (column A).
+//!
+//! Сравнение английских (японских…) и русских файлов, уже декомпилированных LiberlTool (.json, .xlsx).
+//!
+//! Строки сопоставляются так:
+//! - диалоги (.json): по «шаблону» строки скрипта (поле "code" без номеров строк) — выравнивание
+//! как в diff, поэтому лишняя или пропущенная строка не сбивает остальные;
+//! - таблицы (.xlsx): по ID (столбец A);
+
 #[allow(unused_imports)]
 use crate::{leprintln, lformat, lprintln};
 #[allow(unused_imports)]
@@ -10,32 +24,70 @@ use std::path::{Path, PathBuf};
 pub struct Side {
 	pub text: String,
 	pub path: PathBuf,
+	/// line number in the file (from 1), to open it in Notepad++
+	///
+	/// номер строки в файле (с 1), чтобы открыть в Notepad++
 	pub line: usize,
 }
 
 #[derive(Clone, Debug)]
 pub struct Pair {
+	/// file key: scena/a0000.json, table/t_item.xlsx
+	///
+	/// ключ файла: scena/a0000.json, table/t_item.xlsx
 	pub file: String,
+	/// where in the file: line number / table ID
+	///
+	/// где в файле: номер реплики / ID таблицы
 	pub id: String,
 	pub en: Option<Side>,
 	pub ru: Option<Side>,
+	/// text without tags in lowercase, for the search
+	///
+	/// текст без тегов в нижнем регистре — для поиска
 	pub en_key: String,
 	pub ru_key: String,
+	/// a service name (TXT_SAVE_NIGHTMARE, chr0000_c15): there is text, but changing it breaks the script or the game;
+	/// shown with a "DO NOT TOUCH" mark
+	///
+	/// служебное имя (TXT_SAVE_NIGHTMARE, chr0000_c15): текст есть, но его правка сломает скрипт или игру —
+	/// показывается с меткой «—НЕ ТРОГАТЬ—»
 	pub service: bool,
+	/// speaker of a scene line: the character ID from system[5,6](ID, …)
+	///
+	/// говорящий в реплике сцены: ID персонажа из system[5,6](ID, …)
 	pub who: Option<u32>,
+	/// speaker model set by the scene (chr_create / chr_change_skin); "~" at the start means not in this function
+	///
+	/// модель говорящего, заданная сценой (chr_create / chr_change_skin); «~» в начале — не в этой функции
 	pub skin: String,
+	/// speaker name set by the scene (chr_set_display_name), from the Russian file if there is one
+	///
+	/// имя говорящего, заданное сценой (chr_set_display_name), из русского файла, если есть
 	pub shown: String,
+	/// the line is spoken by "self" (65534): the function the line is in (TK_HARRY); by the t_npc tables it is an NPC's talk function
+	///
+	/// говорит «сам» (65534): функция, в которой реплика (TK_HARRY) — по таблицам t_npc это функция разговора NPC
 	pub func: String,
 }
 
 #[derive(Default)]
 pub struct Data {
 	pub pairs: Vec<Pair>,
+	/// file -> range of indices in pairs
+	///
+	/// файл -> диапазон индексов в pairs
 	pub files: BTreeMap<String, (usize, usize)>,
 	pub warnings: Vec<String>,
+	/// the original and translated files seem to be from different games: the warning text
+	///
+	/// английские и русские файлы, похоже, из разных игр: текст предупреждения
 	pub game_warning: Option<String>,
 }
 
+/// Removes <...> tags and {N} codes and turns line breaks into spaces or new lines.
+///
+/// Убирает теги <...>, коды {N} и превращает переносы в пробелы/строки.
 pub fn clean(s: &str, keep_newlines: bool) -> String {
 	let mut out = String::with_capacity(s.len());
 	let mut chars = s.chars().peekable();
@@ -75,10 +127,16 @@ pub fn clean(s: &str, keep_newlines: bool) -> String {
 	out.trim().to_string()
 }
 
+/// Search key: lowercase, the Cyrillic yo = ye.
+///
+/// Ключ для поиска: нижний регистр, ё = е.
 pub fn search_key(s: &str) -> String {
 	fold(&clean(s, false).to_lowercase()).replace('…', "...")
 }
 
+/// Cyrillic yo = ye, Latin without diacritics (Agnès = Agnes).
+///
+/// ё = е, латиница без диакритики (Agnès = Agnes).
 fn fold(s: &str) -> String {
 	s.chars()
 		.filter(|&c| c != '\u{301}' && c != '\u{300}')
@@ -100,13 +158,24 @@ fn fold(s: &str) -> String {
 		.collect()
 }
 
+/// One line of a file: (template for matching, label, text, line number)
+///
+/// Одна строка файла: (шаблон для сопоставления, подпись, текст, номер строки)
 #[derive(Default)]
 struct Item {
 	key: String,
 	id: String,
 	text: String,
 	line: usize,
+	/// scene line: the speaker model, if the scene set it (chr_create / chr_change_skin);
+	/// "~" at the start means it was set not in this function but earlier in the file
+	///
+	/// реплика сцены Sky: модель говорящего, если сцена её задала (chr_create / chr_change_skin);
+	/// «~» в начале — задана не в этой функции, а раньше в файле
 	skin: String,
+	/// speaker name set by the scene (chr_set_display_name)
+	///
+	/// имя говорящего, заданное сценой (chr_set_display_name)
 	shown: String,
 }
 
@@ -135,6 +204,11 @@ fn strip_ln(code: &str) -> String {
 	out
 }
 
+/// Script command strings with non-ASCII text (Japanese or Russian names in the arguments) replaced with "…",
+/// otherwise a Japanese script wouldn't match the English or Russian one of the same game.
+///
+/// Строки команды с не-ASCII текстом (японские, русские имена в аргументах) — без текста: «"…"».
+/// Иначе японский скрипт не сопоставился бы с английским или русским той же игры.
 fn plain_strings(code: &str) -> String {
 	let mut out = String::with_capacity(code.len());
 	let mut it = code.char_indices().peekable();
@@ -164,10 +238,18 @@ fn plain_strings(code: &str) -> String {
 	out
 }
 
+/// Speaker from a line key: "function|system[5,6](6, …)#0" -> 6.
+///
+/// Говорящий по ключу реплики: «функция|system[5,6](6, …)#0» -> 6.
 fn speaker_of(key: &str) -> Option<u32> {
 	key.split_once('|')?.1.strip_prefix("system[5,6](")?.split(',').next()?.trim().parse().ok()
 }
 
+/// Script line about an actor: "124@chr_change_skin(62990, \"chr5117_c12\");" ->
+/// (chr_change_skin, 62990, chr5117_c12). Also chr_create and chr_set_display_name (a name string).
+///
+/// Строка скрипта Sky про актёра: «124@chr_change_skin(62990, "chr5117_c12");» ->
+/// (chr_change_skin, 62990, chr5117_c12). Также chr_create и chr_set_display_name (имя строкой).
 fn actor_call(line: &str) -> Option<(&'static str, u32, String)> {
 	let body = strip_ln(line);
 	for call in ["chr_create", "chr_change_skin", "chr_set_display_name"] {
@@ -181,6 +263,11 @@ fn actor_call(line: &str) -> Option<(&'static str, u32, String)> {
 	None
 }
 
+/// Table of two numbers per line ("portraits.tsv": character ID -> atlas cell; "active_voice.tsv": record -> ID).
+/// Other columns (a file name) and unreadable lines are skipped.
+///
+/// Таблица из двух чисел в строке («portraits.tsv»: ID персонажа -> клетка атласа; «active_voice.tsv»: запись -> ID).
+/// Остальные столбцы (имя файла) и непонятные строки пропускаются.
 pub fn number_pairs(text: &str) -> std::collections::HashMap<u32, u32> {
 	text.lines()
 		.filter_map(|l| {
@@ -310,6 +397,9 @@ fn read_json(path: &Path) -> Result<Vec<Item>, String> {
 	Ok(out)
 }
 
+/// Line numbers of the file that hold texts: the lines inside "text": [ ... ].
+///
+/// Номера строк файла, где стоят тексты: строки внутри "text": [ ... ].
 fn text_lines(src: &str) -> Vec<usize> {
 	let mut out = Vec::new();
 	let mut in_text = false;
@@ -378,6 +468,9 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 	}
 }
 
+/// File key shared by the original and the translated version.
+///
+/// Ключ файла, общий для английской и русской версии.
 fn file_key(rel: &str) -> Option<String> {
 	let l = rel.to_lowercase().replace('\\', "/");
 
@@ -398,6 +491,13 @@ fn file_key(rel: &str) -> Option<String> {
 	}
 }
 
+/// The original can be the game folder itself (the script_en.pac / table_en.pac archives). English dialogues and
+/// tables are unpacked from the archive the same way as in LiberlTool, into a cache next to the program, once, while the
+/// archive doesn't change. Japanese archives and mods are not used. None if the folder has no English archives.
+///
+/// «Английские файлы» — сама папка игры (архивы script_en.pac / table_en.pac). Английские диалоги
+/// и таблицы разбираются из архива так же, как в LiberlTool, в кэш рядом с программой — один раз, пока архив
+/// не изменился. Японские архивы и моды не берутся. None — английских архивов в папке нет.
 fn english_from_game(dir: &Path) -> Option<PathBuf> {
 	let mut places = vec![dir.to_path_buf(), dir.join("pac").join("steam")];
 	places.dedup();
@@ -490,6 +590,11 @@ fn english_from_game(dir: &Path) -> Option<PathBuf> {
 	Some(out)
 }
 
+/// Loose game files in a folder (as a translation mod puts them): *.dat under script_en / script and *.tbl under
+/// table_en / table. (path, lowercase path from the script_en / table_en folder with "/")
+///
+/// Liberl: отдельные файлы игры в папке (русификатор 2.00 — RussianLanguage): *.dat под script_en / script и *.tbl под
+/// table_en / table. (путь, путь от папки script_en / table_en в нижнем регистре через «/»).
 fn loose_game_files(dir: &Path) -> Vec<(PathBuf, String)> {
 	fn raw(d: &Path, out: &mut Vec<PathBuf>) {
 		for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
@@ -537,6 +642,9 @@ pub fn langs() -> [(&'static str, &'static str, &'static str); 8] {
 ]
 }
 
+/// Language of a file by the script… / table… folder in its path (the last one); None if it is neither a dialogue nor a table.
+///
+/// Язык файла по папке script… / table… в пути (последней такой); None — не диалог и не таблица.
 fn lang_of(l: &str) -> Option<&'static str> {
 	let d = l.split('/').rev().skip(1).find(|d| *d == "script" || *d == "table" || d.starts_with("script_") || d.starts_with("table_"))?;
 	let suf = d.split_once('_').map(|x| x.1).unwrap_or("");
@@ -547,6 +655,9 @@ fn lang_of(l: &str) -> Option<&'static str> {
 	}
 }
 
+/// Which language to show if a column's folder has several (the buttons in the column header), for the left and right column.
+///
+/// Какой язык показывать, если в папке колонки их несколько (кнопки в заголовке колонки) — левая и правая колонка.
 static PREFER: std::sync::Mutex<[&'static str; 2]> = std::sync::Mutex::new(["en", "en"]);
 
 pub fn set_prefer(right: bool, code: &'static str) {
@@ -557,6 +668,9 @@ pub fn prefer(right: bool) -> &'static str {
 	PREFER.lock().unwrap()[right as usize]
 }
 
+/// Languages of the dialogues and tables in a folder (in LANGS order). A game folder with archives is English (Compare unpacks it).
+///
+/// Языки диалогов и таблиц в папке (в порядке LANGS). Папка игры с архивами — английский (его разбирает Сверка).
 pub fn languages(dir: &Path) -> Vec<&'static str> {
 	let mut files = Vec::new();
 	walk(dir, &mut files);
@@ -575,6 +689,11 @@ pub fn languages(dir: &Path) -> Vec<&'static str> {
 	langs().iter().map(|t| t.0).filter(|l| found.contains(l)).collect()
 }
 
+/// All files of a folder by key. If a key occurs several times (the project has files in several languages),
+/// the language chosen with the button in the column header comes first.
+///
+/// Все файлы папки по ключам. Если один ключ встречается несколько раз (в проекте есть файлы нескольких языков),
+/// первым идёт язык, выбранный кнопкой в заголовке колонки.
 fn collect(dir: &Path, russian: bool) -> HashMap<String, Vec<PathBuf>> {
 	let mut files = Vec::new();
 	walk(dir, &mut files);
@@ -606,6 +725,15 @@ fn collect(dir: &Path, russian: bool) -> HashMap<String, Vec<PathBuf>> {
 	m
 }
 
+/// Pairs of indices (original, translation) by matching keys: the longest common subsequence, with unmatched
+/// pieces of equal length paired in order.
+/// Alignment of a large scene by functions: blocks of consecutive lines of one function are matched by name
+/// (the longest common subsequence of names), and the lines inside a pair of blocks with the usual `align`.
+///
+/// Пары индексов (en, ru) по совпадающим ключам — наибольшая общая подпоследовательность,
+/// несовпавшие куски одинаковой длины сопоставляются по порядку.
+/// Выравнивание большой сцены по функциям: блоки подряд идущих реплик одной функции сопоставляются по имени
+/// (наибольшая общая подпоследовательность имён), реплики внутри пары блоков — обычным `align`.
 fn align_by_func(a: &[Item], b: &[Item]) -> Vec<(Option<usize>, Option<usize>)> {
 	fn blocks(v: &[Item]) -> Vec<(&str, usize, usize)> {
 		let mut out: Vec<(&str, usize, usize)> = Vec::new();
@@ -654,6 +782,9 @@ fn align_by_func(a: &[Item], b: &[Item]) -> Vec<(Option<usize>, Option<usize>)> 
 	out
 }
 
+/// Leading tag of a line: "<k>", "<KR>"… (empty if the text doesn't start with a tag).
+///
+/// Ведущий тег реплики: «<k>», «<KR>»… (пусто, если текст начинается не с тега).
 fn lead_tag(s: &str) -> &str {
 	if s.starts_with('<') { s.split_inclusive('>').next().unwrap_or("") } else { "" }
 }
@@ -731,10 +862,18 @@ fn read_any(path: &Path) -> Result<Vec<Item>, String> {
 	}
 }
 
+/// Loads and matches everything. `progress(done, total)`.
+///
+/// Загрузить и сопоставить всё. `progress(done, total)`.
 pub fn load(en_dir: &Path, ru_dir: &Path, progress: &(dyn Fn(usize, usize) + Sync)) -> Data {
 	load_cached(en_dir, ru_dir, progress, None)
 }
 
+/// The same with a cache in the `cache` folder: a file that hasn't changed (path, size and write time of both the
+/// original and the translation) is not read and matched again. The cache is invalid after the program is rebuilt.
+///
+/// То же с кэшем в папке `cache`: файл, который не менялся (путь, размер, время записи — и английский, и русский),
+/// не читается и не сопоставляется заново. Кэш недействителен после пересборки программы (другой exe).
 pub fn load_cached(en_dir: &Path, ru_dir: &Path, progress: &(dyn Fn(usize, usize) + Sync), cache: Option<&Path>) -> Data {
 	let cache_file = cache.map(|d| d.join(format!("{:016x}.bin", fnv64(format!("{}|{}|{}|{}", en_dir.display(), ru_dir.display(), prefer(false), prefer(true)).as_bytes()))));
 	let old: HashMap<String, cache::Entry> = cache_file.as_deref().and_then(cache::read).unwrap_or_default();
@@ -794,6 +933,11 @@ pub fn load_cached(en_dir: &Path, ru_dir: &Path, progress: &(dyn Fn(usize, usize
 	data
 }
 
+/// Translation check before building (LiberlTool): pairs of (file path in the project, original, translated file),
+/// the same as the error sections of the automatic checks (service codes, placeholders). Lines "file · where: what".
+///
+/// Проверка перевода перед сборкой (LiberlTool): пары (путь файла в проекте, английский оригинал,
+/// русский файл) — то же, что раздел «ошибка» автопроверок Сверки (служебные коды, подстановки). Строки «файл · где: что».
 pub fn check_files(files: &[(String, PathBuf, PathBuf)]) -> Vec<String> {
 	let mut d = Data::default();
 	for (rel, en, ru) in files {
@@ -817,6 +961,11 @@ pub fn check_files(files: &[(String, PathBuf, PathBuf)]) -> Vec<String> {
 	out.dedup();
 	out
 }
+/// Matches the lines of one pair of files (original, translation): pairs, read errors, (lines, lines with a matching
+/// command). by_id is for tables (by ID); otherwise by order and script commands.
+///
+/// Сопоставить строки одной пары файлов (английский, русский): пары, ошибки чтения, (реплик, с совпавшей командой).
+/// by_id — таблицы: по ID, иначе — по порядку и командам скрипта.
 fn pair_files(key: &str, ep: &Option<PathBuf>, rp: &Option<PathBuf>, by_id: bool) -> (Vec<Pair>, Vec<String>, Option<(usize, usize)>) {
 	let mut warn = Vec::new();
 	let mut rd = |p: &Option<PathBuf>| -> Vec<Item> {
@@ -894,11 +1043,19 @@ fn fnv64(d: &[u8]) -> u64 {
 	h
 }
 
+/// Load cache of the Compare program: by file key, the signatures of the original and translated files and the ready
+/// pairs. A simple binary format of its own (length + bytes); a damaged cache or one from another build is silently ignored.
+///
+/// Кэш загрузки Сверки: по ключу файла — подписи английского и русского файла и готовые пары.
+/// Свой простой двоичный формат (длина + байты); битый или от другой сборки программы — молча не используется.
 mod cache {
 	use super::{search_key, Pair, Side};
 	use std::collections::HashMap;
 	use std::path::{Path, PathBuf};
 
+	/// (path, size, write time in ns), or None if there is no file
+	///
+	/// (путь, размер, время записи в нс) или None — файла нет
 	pub type Sig = Option<(String, u64, u64)>;
 
 	#[derive(Clone)]
@@ -919,6 +1076,9 @@ mod cache {
 
 	const MAGIC: &[u8; 8] = b"KCCACHE1";
 
+	/// Signature of the program itself: after a rebuild (another exe) the old cache is not valid, as the logic may have changed.
+	///
+	/// Подпись самой программы: после пересборки (другой exe) старый кэш не годится — могла измениться логика.
 	fn exe_sig() -> (u64, u64) {
 		std::env::current_exe().ok().and_then(|p| sig(&Some(p))).map(|s| (s.1, s.2)).unwrap_or((0, 0))
 	}
@@ -1056,6 +1216,15 @@ mod cache {
 	}
 }
 
+/// Are the original and translated files from different games? Some holds the warning text.
+/// First by the folder (sora_1st.exe / sora_2nd.exe, the LiberlTool project mark, the game name in the folder name);
+/// if one folder's game is unknown, by the content: in scenes present in both folders, a translation of the same game has
+/// the same script command on almost every line.
+///
+/// Английские и русские файлы из разных игр? Some — текст предупреждения.
+/// Сначала по признакам папки (sora_1st.exe / sora_2nd.exe, отметка проекта LiberlTool,
+/// название игры в имени папки); если у одной из папок игра не определилась — по содержимому: в сценах,
+/// которые есть в обеих папках, у перевода той же игры почти у каждой реплики та же команда скрипта.
 fn game_mismatch(en_dir: &Path, ru_dir: &Path, data: &Data, scenes: &[(usize, usize)]) -> Option<String> {
 	let empty = |d: &Path| std::fs::read_dir(d).map(|mut r| r.next().is_none()).unwrap_or(true);
 	if empty(en_dir) || empty(ru_dir) {
@@ -1090,6 +1259,9 @@ fn game_mismatch(en_dir: &Path, ru_dir: &Path, data: &Data, scenes: &[(usize, us
 }
 
 
+/// Whether `w` is in `hay` as a separate word (not part of another word).
+///
+/// Есть ли `w` в `hay` отдельным словом (не частью другого слова).
 fn has_word(hay: &str, w: &str) -> bool {
 	for (i, _) in hay.match_indices(w) {
 		let before = hay[..i].chars().next_back();
@@ -1102,13 +1274,24 @@ fn has_word(hay: &str, w: &str) -> bool {
 	false
 }
 
+/// A service name instead of text (TXT_SAVE_NIGHTMARE, chr0000_c15): changing it would break the script or the game.
+///
+/// Служебное имя вместо текста (TXT_SAVE_NIGHTMARE, chr0000_c15): его правка сломает скрипт или игру.
 pub fn identifier(s: &str) -> bool {
 	let t = s.trim();
 	!t.is_empty() && t.contains('_') && t.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.' || c == b'-')
 }
 
+/// Match case in the search (the checkbox in the window).
+///
+/// «Учитывать регистр» в поиске (галочка в окне).
 pub static CASE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Search: all words of the query must occur in the left OR the right text.
+/// where_: 0 everywhere, 1 only the left, 2 only the right. whole: whole words only.
+///
+/// Поиск: все слова запроса должны встретиться в левом ИЛИ в правом тексте.
+/// where_: 0 — везде, 1 — только левый, 2 — только правый. whole — только целые слова.
 pub fn search(d: &Data, query: &str, where_: u8, whole: bool, limit: usize) -> (Vec<usize>, usize) {
 	let words: Vec<String> = query.split_whitespace().map(search_key).filter(|w| !w.is_empty()).collect();
 	if words.is_empty() {
@@ -1136,6 +1319,9 @@ pub fn search(d: &Data, query: &str, where_: u8, whole: bool, limit: usize) -> (
 	(out, total)
 }
 
+/// Dictionary entry: the English words (may be missing) and the Russian variant.
+///
+/// Запись словаря: английские слова (могут отсутствовать) и русский вариант.
 #[derive(Clone, Debug)]
 pub struct DictEntry {
 	pub en: Vec<String>,
@@ -1146,6 +1332,9 @@ fn is_cyr(s: &str) -> bool {
 	s.chars().any(|c| ('а'..='я').contains(&c) || ('А'..='Я').contains(&c) || c == 'ё' || c == 'Ё')
 }
 
+/// Russian variants from a string (comma-separated); English words and long phrases are skipped.
+///
+/// Русские варианты из строки (через запятую); английские и длинные фразы пропускаются.
 fn ru_terms(s: &str) -> Vec<String> {
 	s.split([',', ';', '/', '|'])
 		.flat_map(split_dash_variants)
@@ -1154,6 +1343,11 @@ fn ru_terms(s: &str) -> Vec<String> {
 		.collect()
 }
 
+/// Variants (grammatical cases) joined by dashes, like "Шизуна-Шизуне-Шизуны": each one is a separate Russian word.
+/// Split only if every part is one Russian word.
+///
+/// «Шизуна-Шизуне-Шизуны» — варианты (падежи) через тире: каждый — отдельное русское слово.
+/// Делится, только если все части — русские слова (одно слово в каждой части).
 fn split_dash_variants(t: &str) -> Vec<String> {
 	let parts: Vec<&str> = t.split(['-', '–', '—']).map(|x| x.trim()).collect();
 	let lower: Vec<Vec<char>> = parts.iter().map(|x| x.to_lowercase().chars().collect()).collect();
@@ -1172,6 +1366,9 @@ fn en_terms(s: &str) -> Vec<String> {
 		.collect()
 }
 
+/// Japanese words of the original: "ヴァン", "ロイド・バニングス (Roido baningusu)"; the reading in brackets is not part of the word.
+///
+/// Японские слова оригинала: «ヴァン», «ロイド・バニングス (Roido baningusu)» — чтение в скобках не часть слова.
 fn jp_terms(s: &str) -> Vec<String> {
 	s.split([',', ';', '/', '|', '\n', '、'])
 		.map(|t| fold(&t.split(['(', '（', '[']).next().unwrap_or("").trim().to_lowercase()))
@@ -1179,6 +1376,11 @@ fn jp_terms(s: &str) -> Vec<String> {
 		.collect()
 }
 
+/// Japanese word in a text. Words aren't separated by spaces, so it is searched inside the line, but a katakana word
+/// can't be a piece of a longer katakana word: "ベル" is not in "クロスベル" (while "ヴァン" is in "ヴァン・アークライド").
+///
+/// Японское слово в тексте. Слова не разделены пробелами, поэтому ищется внутри строки, но слово катаканой не
+/// может быть куском более длинного слова катаканой: «ベル» нет в «クロスベル» (а «ヴァン» в «ヴァン・アークライド» есть).
 fn has_jp_at(text: &[char], w: &[char]) -> bool {
 	let kata = |c: Option<&char>| c.is_some_and(|&c| matches!(c, '\u{30a1}'..='\u{30fa}' | 'ー'));
 	if w.is_empty() || w.len() > text.len() {
@@ -1191,6 +1393,9 @@ fn has_jp_at(text: &[char], w: &[char]) -> bool {
 	})
 }
 
+/// Has Japanese characters (kana, kanji).
+///
+/// Есть японские знаки (кана, иероглифы).
 fn is_jp(s: &str) -> bool {
 	s.chars().any(|c| matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}'))
 }
@@ -1215,6 +1420,11 @@ fn push(out: &mut Vec<DictEntry>, en: &[String], ru: &str) {
 	}
 }
 
+/// Dictionary. Any JSON shape ({"Bracer": "брейсер"}, [{"en": "Bracer", "ru": "брейсер"}] …)
+/// or text with one entry per line: "Bracer = брейсер", "брецер", "# comment".
+///
+/// Словарь. Формат — JSON любой формы ({"Bracer": "брейсер"}, [{"en": "Bracer", "ru": "брейсер"}] …)
+/// или текст по строке на запись: «Bracer = брейсер», «брецер», «# комментарий».
 pub fn load_dict(path: &Path) -> Result<Vec<DictEntry>, String> {
 	let src = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
 	let text = String::from_utf8(src.clone()).unwrap_or_else(|_| src.iter().map(|&b| cp1251(b)).collect());
@@ -1286,6 +1496,15 @@ pub fn load_dict(path: &Path) -> Result<Vec<DictEntry>, String> {
 	Ok(out)
 }
 
+/// Dictionary from the sheets of a translation glossary (.xlsx from the .dat dictionary).
+/// The header row is the first one with an English column; Russian is the Russian or final-variant column. If there is a
+/// column with a final ✓ mark, only ticked rows are taken. Sheets marked for removal or temporary, and sheets without such
+/// a header, are skipped.
+///
+/// Словарь из вкладок справочника переводов (.xlsx из словаря .dat).
+/// Строка заголовков — первая, где есть «Английский»; английский — этот столбец, русский — «Русский…»
+/// или «Итоговый вариант». Если есть столбец «Финальный вариант ✓» — берутся только строки с галочкой.
+/// Вкладки «(На удаление)», «(Временно)…» и вкладки без такого заголовка пропускаются.
 pub fn dict_from_books<'a>(books: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Result<Vec<DictEntry>, String> {
 	use calamine::{Data, Reader, Xlsx};
 	fn text(d: &Data) -> String {
@@ -1336,6 +1555,9 @@ pub fn dict_from_books<'a>(books: impl IntoIterator<Item = (&'a str, &'a [u8])>)
 	Ok(out)
 }
 
+/// Separate words of an entry: "Laura S. Arseid" -> laura, arseid; "Leonhardt (Loewe)" -> leonhardt, loewe.
+///
+/// Отдельные слова записи: «Laura S. Arseid» -> laura, arseid; «Leonhardt (Loewe)» -> leonhardt, loewe.
 fn name_words(phrase: &str) -> Vec<String> {
 	phrase
 		.split(|c: char| !(c.is_alphanumeric() || c == '-' || c == '\''))
@@ -1345,6 +1567,14 @@ fn name_words(phrase: &str) -> Vec<String> {
 		.collect()
 }
 
+/// What to highlight for a search query: only dictionary words, and only in the column of the query's language:
+/// (English words, Russian words). Each word of the query is highlighted separately: "Van" only Van, "Arkride" only
+/// Arkride, "Van Arkride" both. A Russian query may have an ending: "Вана" finds "Ван" in the dictionary.
+///
+/// Что подсвечивать по запросу поиска — только слова из словаря и только в столбце того языка,
+/// на котором написан запрос: (английские слова, русские слова).
+/// Каждое слово запроса подсвечивается отдельно: «Van» — только Van, «Arkride» — только Arkride,
+/// «Van Arkride» — оба. По-русски запрос может быть с окончанием: «Вана» найдёт в словаре «Ван».
 pub fn terms_for_query(dict: &[DictEntry], query: &str) -> (Vec<String>, Vec<String>) {
 	let q = fold(&query.trim().to_lowercase());
 	let mut en: Vec<String> = Vec::new();
@@ -1383,6 +1613,11 @@ pub fn terms_for_query(dict: &[DictEntry], query: &str) -> (Vec<String>, Vec<Str
 	(en, ru)
 }
 
+/// Dictionary highlight in both columns: the query word and its dictionary pair. Searching "bracer" highlights
+/// Bracer in English and "брейсер" in Russian; searching "брейсер" does the opposite.
+///
+/// Словарная подсветка в обоих столбцах: слово запроса и его пара из словаря —
+/// ищете «bracer» → Bracer в английском и «брейсер» в русском; ищете «брейсер» → наоборот.
 pub fn pair_terms_for_query(dict: &[DictEntry], query: &str) -> (Vec<String>, Vec<String>) {
 	let (mut en, mut ru) = terms_for_query(dict, query);
 	let q = fold(&query.trim().to_lowercase());
@@ -1413,6 +1648,11 @@ pub fn pair_terms_for_query(dict: &[DictEntry], query: &str) -> (Vec<String>, Ve
 	(en, ru)
 }
 
+/// Russian words to count for a query: for an English word its dictionary translation (for "Van Arkride" the word
+/// in the same position), for a Russian one the query word itself.
+///
+/// Русские слова для подсчёта по запросу: английское слово — его перевод из словаря
+/// (для «Van Arkride» — слово на той же позиции), русское — само слово из запроса.
 pub fn ru_words_for_query(dict: &[DictEntry], query: &str) -> Vec<String> {
 	let q = fold(&query.trim().to_lowercase());
 	let mut out: Vec<String> = Vec::new();
@@ -1441,10 +1681,18 @@ pub fn ru_words_for_query(dict: &[DictEntry], query: &str) -> Vec<String> {
 	out
 }
 
+/// How many times a word occurs in the Russian text of the found rows (and in how many rows).
+/// Counted inside words with endings too: "брейсер" in "брейсерами".
+///
+/// Сколько раз слово встречается в русском тексте найденных строк (и в скольких строках).
+/// Считается и внутри слова с окончанием: «брейсер» в «брейсерами».
 pub fn count_ru(d: &Data, rows: &[usize], word: &str) -> (usize, usize) {
 	count_ru_any(d, rows, &[word.to_string()])
 }
 
+/// The same for several variants at once ("шизуна", "шизуны", "шизуне"): a row is counted once.
+///
+/// То же для нескольких вариантов сразу («шизуна», «шизуны», «шизуне»): строка считается один раз.
 pub fn count_ru_any(d: &Data, rows: &[usize], words: &[String]) -> (usize, usize) {
 	let (mut times, mut lines) = (0, 0);
 	for &i in rows {
@@ -1459,6 +1707,9 @@ pub fn count_ru_any(d: &Data, rows: &[usize], words: &[String]) -> (usize, usize
 	(times, lines)
 }
 
+/// Whether the word is in the text (from a word start; with `whole`, the whole word, allowing an "'s" ending).
+///
+/// Есть ли слово в тексте (с начала слова; целиком — если `whole`, допускается окончание «'s»).
 fn has_word_at(text: &[char], w: &[char], whole: bool) -> bool {
 	if w.is_empty() || w.len() > text.len() {
 		return false;
@@ -1482,6 +1733,14 @@ fn fold_chars(s: &str) -> Vec<char> {
 	fold(&clean(s, false).to_lowercase()).chars().collect()
 }
 
+/// "As in the dictionary" state of a row: 0 no dictionary words in the English text, 1 every dictionary word found in
+/// the English text has its dictionary translation in the Russian one, 2 somewhere the translation differs.
+/// Whole words: Russian dictionary words match only whole (with no endings); the case forms are listed in the dictionary itself.
+///
+/// Строка «как в словаре»: 0 — слов из словаря в английском нет, 1 — для каждого слова словаря,
+/// которое есть в английском, в русском стоит перевод из словаря, 2 — где-то перевод другой.
+/// «Слово целиком»: русские слова словаря совпадают только целиком (без любых окончаний) —
+/// падежные формы перечисляются в словаре сами («Шизуна-Шизуне-Шизуны»).
 pub static EXACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 fn exact() -> bool {
 	EXACT.load(std::sync::atomic::Ordering::Relaxed)
@@ -1495,11 +1754,24 @@ pub fn dict_status(en: &str, ru: &str, dict: &[DictEntry]) -> u8 {
 	if !failed.is_empty() { 2 } else if any { 1 } else { 0 }
 }
 
+/// Dictionary prepared for checking rows: English term -> all allowed Russian variants from all dictionary entries
+/// (several entries with one name: any of them is enough). For speed, terms are grouped by their first word: a row is
+/// checked only against terms whose first word it contains.
+///
+/// Словарь, подготовленный для проверки строк: английский термин -> все допустимые русские варианты из всех
+/// записей словаря («Шизуна-Шизуне-Шизуны», несколько записей с одним именем — достаточно любого из них).
+/// Для скорости термины разложены по первому слову: строку сверяют только с терминами, чьё первое слово в ней есть.
 pub struct DictIndex {
 	terms: Vec<(String, Vec<String>)>,
 	pos: HashMap<String, usize>,
 	by_first: HashMap<String, Vec<usize>>,
+	/// terms that don't start with a letter or digit are always checked
+	///
+	/// термины, которые начинаются не с буквы или цифры, — проверяются всегда
 	always: Vec<usize>,
+	/// Japanese terms by their first character (Japanese has no spaces, so they are searched inside the line)
+	///
+	/// японские термины по первому знаку (в японском нет пробелов — ищутся внутри строки)
 	jp: HashMap<char, Vec<usize>>,
 }
 
@@ -1543,6 +1815,9 @@ impl DictIndex {
 		DictIndex { terms, pos, by_first, always, jp }
 	}
 
+	/// (whether the English text has dictionary terms; terms with none of their variants in the Russian text, with the variants).
+	///
+	/// (есть ли в английском термины словаря; термины, для которых в русском нет ни одного варианта, — с вариантами).
 	pub fn check(&self, en: &str, ru: &str) -> (bool, Vec<(String, Vec<String>)>) {
 		let e = fold_chars(en);
 		let r = fold_chars(ru);
@@ -1598,6 +1873,9 @@ impl DictIndex {
 	}
 }
 
+/// Removes // … and # … comments at the line start or after a value (outside quotes), and /* … */.
+///
+/// Убирает комментарии // … и # … в начале строки или после значения (вне кавычек), а также /* … */.
 fn strip_json_comments(src: &str) -> String {
 	let mut out = String::with_capacity(src.len());
 	let mut in_str = false;
@@ -1681,6 +1959,9 @@ fn cp1251(b: u8) -> char {
 	}
 }
 
+/// Where dictionary words are in the text: ranges in CHARACTERS (indices in text.chars()), not bytes.
+///
+/// Где в тексте словарные слова: диапазоны в СИМВОЛАХ (номера в text.chars()), не в байтах.
 pub fn highlights(text: &str, dict: &[String]) -> Vec<(usize, usize)> {
 	if dict.is_empty() {
 		return Vec::new();
@@ -1769,6 +2050,9 @@ mod tests {
 		let _ = std::fs::remove_dir_all(&d);
 	}
 
+	/// Dictionary sheets: SHEETS_DIR=<folder with .xlsx> (without it the test does nothing).
+	///
+	/// Вкладки справочника: SHEETS_DIR=<папка с .xlsx> (без неё тест ничего не делает).
 	#[test]
 	fn dict_from_sheets() {
 		let Ok(dir) = std::env::var("SHEETS_DIR") else { return };
@@ -1850,6 +2134,9 @@ mod tests {
 mod dict_jp {
 	use super::*;
 
+	/// Japanese text in the left column is checked against the dictionary's Japanese words.
+	///
+	/// Японский текст в левом столбце сверяется с японскими словами словаря («jp», столбец «Японский»).
 	#[test]
 	fn japanese_terms() {
 		assert_eq!(jp_terms("ロイド・バニングス (Roido baningusu)"), vec!["ロイド・バニングス".to_string()]);

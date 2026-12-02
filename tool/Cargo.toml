@@ -2,6 +2,7 @@
 name = "liberl-tool"
 version = "1.0.0"
 edition = "2024"
+license = "MIT"
 
 [lib]
 name = "liberl_tool"

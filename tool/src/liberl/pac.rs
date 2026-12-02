@@ -1,3 +1,9 @@
+//! .pac archives (FPAC) of the Trails in the Sky remakes: no compression, an index by the CRC32 of the names;
+//! reading and rebuilding. Trails in the Sky 2nd Chapter textures inside .pac are in an LZ4 frame.
+//!
+//! Архивы .pac (FPAC) ремейков Trails in the Sky: без сжатия, оглавление по CRC32 имён — чтение и пересборка.
+//! Текстуры Trails in the Sky 2nd Chapter внутри .pac лежат в кадре LZ4.
+
 #[allow(unused_imports)]
 use crate::{leprintln, lformat, lprintln};
 #[allow(unused_imports)]
@@ -5,6 +11,11 @@ use crate::lang::tr;
 use std::path::Path;
 use xxhash_rust::xxh64::xxh64;
 
+/// Trails in the Sky 2nd Chapter: textures (.dds) in .pac are in an LZ4 frame (starting with 04 22 4D 18; independent
+/// 4 MB blocks with the content size and checksum). Other files and all files of 1st Chapter are uncompressed.
+///
+/// Trails in the Sky 2nd Chapter: текстуры (.dds) в .pac лежат в кадре LZ4 (начало 04 22 4D 18; блоки по 4 МБ,
+/// независимые, с размером и суммой содержимого). Остальные файлы и все файлы 1st — без сжатия.
 pub fn is_lz4_frame(d: &[u8]) -> bool {
 	d.starts_with(&[0x04, 0x22, 0x4D, 0x18])
 }
@@ -15,6 +26,9 @@ pub fn lz4_unframe(d: &[u8]) -> Result<Vec<u8>, String> {
 	Ok(out)
 }
 
+/// Compresses into an LZ4 frame with the same settings as the game.
+///
+/// Сжать в кадр LZ4 с теми же настройками, что у игры.
 pub fn lz4_frame(d: &[u8]) -> Vec<u8> {
 	use lz4_flex::frame::{BlockMode, BlockSize, FrameEncoder, FrameInfo};
 	let info = FrameInfo::new().block_size(BlockSize::Max4MB).block_mode(BlockMode::Independent).content_checksum(true).content_size(Some(d.len() as u64));
@@ -23,6 +37,9 @@ pub fn lz4_frame(d: &[u8]) -> Vec<u8> {
 	w.finish().expect(tr("запись в память", "writing to memory"))
 }
 
+/// File in the archive: path inside the archive, size and data offset.
+///
+/// Файл в архиве: путь внутри архива, размер и смещение данных.
 #[derive(Clone, Debug)]
 pub struct Entry {
 	pub name: String,
@@ -31,6 +48,11 @@ pub struct Entry {
 }
 
 impl Entry {
+	/// Signature telling whether the file changed: .pac has no content hash, so the offset and size are used (a game update
+	/// rebuilds the archive and the offsets change).
+	///
+	/// Подпись «изменился ли файл»: хеша содержимого в .pac нет — смещение и размер (при обновлении игры
+	/// архив пересобирается и смещения меняются).
 	pub fn sig(&self) -> String {
 		format!("{:016x}-{}", self.offset, self.size)
 	}
@@ -39,6 +61,9 @@ impl Entry {
 pub struct Archive {
 	pub path: std::path::PathBuf,
 	pub entries: Vec<Entry>,
+	/// project folder for the files of this archive (the archive's path in the game without .pac: "pac/steam/script_en")
+	///
+	/// папка проекта для файлов этого архива (путь архива в игре без .pac: «pac/steam/script_en»)
 	pub label: String,
 }
 
@@ -50,6 +75,13 @@ fn u64at(d: &[u8], o: usize) -> Result<u64, String> {
 }
 
 impl Archive {
+	/// .pac: "FPAC", u32 file count, u32 data start, u32 1; 32-byte entries {u64 name hash, u64 name offset, u64 size,
+	/// u64 data offset} sorted by hash; UTF-8 names with \0; uncompressed data.
+	/// Reads only the index; file data is read on demand.
+	///
+	/// .pac: «FPAC», u32 число файлов, u32 начало данных, u32 1; записи по 32 байта {u64 хеш имени, u64 смещение имени,
+	/// u64 размер, u64 смещение данных}, отсортированы по хешу; имена UTF-8 с \0; данные без сжатия.
+	/// Читает только оглавление; данные файлов — по запросу.
 	pub fn open(path: &Path) -> Result<Archive, String> {
 		use std::io::Read;
 		let err = |e: std::io::Error| format!("{}: {e}", path.display());
@@ -98,6 +130,9 @@ impl Archive {
 	}
 }
 
+/// A file already in the build's temporary file: only these numbers stay in memory.
+///
+/// Файл, уже лежащий во временном файле сборки: в памяти только эти числа.
 #[derive(Clone, Copy, Debug)]
 pub struct Spooled {
 	offset: u64,
@@ -105,6 +140,11 @@ pub struct Spooled {
 	hash: u64,
 }
 
+/// Temporary build file: finished files are written into it so large archives are not kept in memory.
+/// It deletes itself when no longer needed.
+///
+/// Временный файл сборки: сюда пишутся готовые файлы, чтобы большие архивы не держать в памяти.
+/// Удаляется сам, когда больше не нужен.
 pub struct Spool {
 	path: std::path::PathBuf,
 	file: std::sync::Mutex<(std::fs::File, u64)>,
@@ -116,6 +156,9 @@ impl Spool {
 		Ok(Spool { path: path.to_path_buf(), file: std::sync::Mutex::new((f, 0)) })
 	}
 
+	/// Appends the data to the file (as it is: .pac stores files uncompressed). Can be called from several threads.
+	///
+	/// Дописать данные в файл (как есть: .pac хранит файлы без сжатия). Можно вызывать из нескольких потоков.
 	pub fn put(&self, data: &[u8]) -> Result<Spooled, String> {
 		use std::io::Write;
 		let hash = xxh64(data, 0);
@@ -133,6 +176,11 @@ impl Drop for Spool {
 	}
 }
 
+/// Verifies a written archive without loading it all into memory: files are read one by one and compared with the
+/// checksum of the built ones. Ok holds how many files were checked.
+///
+/// Проверка записанного архива без загрузки всего в память: файлы читаются по одному
+/// и сравниваются с контрольной суммой собранного. Ok — сколько файлов проверено.
 pub fn verify_spooled<'a>(path: &Path, expect: impl IntoIterator<Item = (&'a str, Spooled)>) -> Result<usize, String> {
 	let a = Archive::open(path)?;
 	let by: std::collections::HashMap<String, &Entry> = a.entries.iter().map(|e| (e.name.to_lowercase().replace('\\', "/"), e)).collect();
@@ -148,6 +196,9 @@ pub fn verify_spooled<'a>(path: &Path, expect: impl IntoIterator<Item = (&'a str
 	Ok(n)
 }
 
+/// Name hash in the .pac index: CRC32 (table 0xEDB88320) of the path inside the archive, starting with 0xFFFFFFFF, no final XOR.
+///
+/// Хеш имени в оглавлении .pac: CRC32 (таблица 0xEDB88320) пути внутри архива, начало 0xFFFFFFFF, без финального XOR.
 pub fn fpac_hash(name: &str) -> u32 {
 	let mut c = 0xFFFF_FFFFu32;
 	for &b in name.as_bytes() {
@@ -159,6 +210,13 @@ pub fn fpac_hash(name: &str) -> u32 {
 	c
 }
 
+/// Rebuilds a .pac: the same files (replaced ones, keyed by the lowercase path, come from the build's temporary file),
+/// new ones are added; the index is sorted by name hash, the data follows in the same order. Large archives are never
+/// loaded into memory whole. Returns (total files, replaced).
+///
+/// Пересобрать .pac: те же файлы (заменённые, ключ — путь в нижнем регистре, — из временного файла сборки), новые
+/// добавляются; оглавление сортируется по хешу имени, данные — подряд в том же порядке. Большие архивы не грузятся
+/// в память целиком. Возвращает (всего файлов, заменено).
 pub fn rebuild(src: &Archive, replace: &std::collections::HashMap<String, Spooled>, spool: &Spool, out: &Path) -> Result<(usize, usize), String> {
 	use std::io::{Read, Seek, SeekFrom, Write};
 	let mut items: Vec<(String, Result<usize, Spooled>)> = Vec::with_capacity(src.entries.len());
@@ -299,6 +357,9 @@ mod tests {
 		assert_eq!(lz4_unframe(&z).unwrap(), d);
 	}
 
+	/// A real texture from an unpacked Sky 2nd (if it is on disk): decompress, compress back, decompress gives the same.
+	///
+	/// Настоящая текстура из разобранной Sky 2nd (если есть на диске): разжать, сжать обратно, разжать — то же самое.
 	#[test]
 	fn sky2_texture() {
 		let Ok(path) = std::env::var("LIBERL_SKY2_ICONS_DDS") else { return };

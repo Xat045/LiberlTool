@@ -1,3 +1,7 @@
+//! LiberlTool window (egui): decompiling and building Trails in the Sky 1st / 2nd Chapter.
+//!
+//! Окно LiberlTool (egui) — декомпиляция и сборка Trails in the Sky 1st / 2nd Chapter.
+
 #[allow(unused_imports)]
 use liberl_tool::{leprintln, lformat, lprintln};
 #[allow(unused_imports)]
@@ -14,6 +18,9 @@ use liberl_tool::liberl::jobs;
 use liberl_tool::liberl::game::Game;
 use liberl_tool::liberl::jobs::{self as kjobs, Options};
 
+/// Program name: the settings and log files, message titles.
+///
+/// Имя программы: файлы настроек и журнала, заголовки сообщений.
 fn prog() -> &'static str {
 	"LiberlTool"
 }
@@ -33,8 +40,17 @@ struct Shared {
 	total: AtomicUsize,
 	finished: AtomicBool,
 	cancel: AtomicBool,
+	/// pause: the job waits before the next file (Stop releases it too)
+	///
+	/// пауза: работа ждёт перед следующим файлом («Стоп» снимает и её)
 	pause: AtomicBool,
+	/// file being processed
+	///
+	/// файл, который сейчас в работе
 	current: Mutex<String>,
+	/// the build was stopped by the translation check: what is broken (scene, line, what is wrong)
+	///
+	/// сборка остановлена проверкой перевода: что сломано (сцена, реплика, что не так)
 	check: Mutex<Vec<String>>,
 }
 
@@ -105,6 +121,9 @@ fn now() -> String {
 	format!("{:02}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60)
 }
 
+/// Offset of the local time from UTC, in seconds.
+///
+/// Смещение местного времени от UTC в секундах.
 fn local_offset() -> i64 {
 	#[cfg(windows)]
 	{
@@ -144,10 +163,19 @@ struct App {
 	src: String,
 	proj: String,
 	out: String,
+	/// file name mask: "c0100, t_item, c01*" (empty: all)
+	///
+	/// маска имён файлов: «c0100, t_item, c01*» (пусто — все)
 	mask: String,
+	/// the mask is on (the checkbox in the File mask field); off means all files, the mask text is kept
+	///
+	/// маска включена (галка в поле «Маска файлов»): снята — все файлы, текст маски сохраняется
 	mask_on: bool,
 	game_sel: usize,
 	tab: usize,
+	/// window tab: 0 decompile, 1 build
+	///
+	/// вкладка окна: 0 — разборка, 1 — сборка
 	page: usize,
 	log: Vec<LogLine>,
 	log_to_end: bool,
@@ -159,18 +187,56 @@ struct App {
 	flash: Option<(String, Instant)>,
 	dialog: Dialog<Action>,
 	first_frame: bool,
+	/// the open "What to decompile" / "What to build" window
+	///
+	/// открытое окно «Что разбирать» / «Что собрать»
 	pick: Option<Picker>,
+	/// selection for decompiling: (game folder, ticked items)
+	///
+	/// выбор для разборки: (папка игры, пункты с галочками)
 	dec_sel: Option<(String, Vec<PItem>)>,
+	/// build: roughly how much will be written (from "What to build"), to measure the build speed
+	///
+	/// сборка: сколько примерно запишется (из окна «Что собрать») — для замера скорости сборки
 	build_est: u64,
+	/// selection for the next build (None: everything)
+	///
+	/// выбор для ближайшей сборки (None — всё)
 	build_once: Option<Vec<String>>,
+	/// decompile: whether to put files without text (models, map scenes, sounds) into the project (the File format step)
+	///
+	/// разборка: класть ли файлы без перевода (модели, сцены карт, звуки) — шаг «Формат файлов»
 	other_files: bool,
+	/// decompile: a file that can't be decompiled goes into the folder as it is (otherwise it is skipped)
+	///
+	/// разборка: файл не разобрался — в папку как есть (иначе пропустить)
 	keep_failed: bool,
 	tex_dds: bool,
+	/// decompile: tables to .json (otherwise .xlsx), kept in the .ini (table_fmt)
+	///
+	/// разборка: таблицы в .json (иначе .xlsx), хранится в .ini (table_fmt)
 	tables_json: bool,
+	/// the folder structure step of "What to decompile" (None: not chosen): applied to the project folder when the
+	/// decompile starts, not when it is chosen, otherwise changing the project folder or the game afterwards would lose it
+	///
+	/// шаг «Папки проекта» в «Что разбирать» (None — не выбирали): применяется к папке проекта при запуске
+	/// разборки, а не при выборе — иначе смена папки проекта или игры после выбора его теряет
 	sections: Option<bool>,
+	/// the next build runs without the translation check ("Build anyway")
+	///
+	/// следующая сборка — без проверки перевода («Собрать всё равно»)
 	skip_check: bool,
+	/// folders of the last build, for "Build anyway"
+	///
+	/// выбор папок последней сборки — для «Собрать всё равно»
 	last_build: Option<Vec<String>>,
+	/// the "What to build" window is already done for the next build
+	///
+	/// окно «Что собрать» уже пройдено для ближайшей сборки
 	build_ready: bool,
+	/// game detected from the source for the label: (source field, game), so the disk isn't checked every frame
+	///
+	/// игра по «Откуда» для подписи: (поле «Откуда», игра) — чтобы не проверять диск каждый кадр
 	det_cache: std::cell::RefCell<Option<(String, Option<Game>)>>,
 }
 
@@ -258,6 +324,9 @@ impl App {
 		st.save();
 	}
 
+	/// The game changed: each game has its own project and output folders.
+	///
+	/// Сменили игру: у каждой игры свои папки проекта и сборки.
 	fn on_game_changed(&mut self, old: usize) {
 		let new = self.game_sel;
 		{
@@ -319,6 +388,9 @@ impl App {
 		}
 	}
 
+	/// The source as one existing folder (then the selection window is shown).
+	///
+	/// «Откуда» — одна существующая папка (тогда показываем окно выбора).
 	fn src_dir(&self) -> Option<String> {
 		let t = self.src.trim().trim_matches('"');
 		if t.is_empty() || t.contains(';') {
@@ -327,6 +399,9 @@ impl App {
 		std::path::Path::new(t).is_dir().then(|| t.to_string())
 	}
 
+	/// Ticked items for the current source folder.
+	///
+	/// Выбор галочками для текущей папки «Откуда».
 	fn sel_items(&self) -> Option<&Vec<PItem>> {
 		let d = self.src_dir()?;
 		match &self.dec_sel {
@@ -350,6 +425,9 @@ impl App {
 		self.pick = Some(pk);
 	}
 
+	/// Game detected from the source (for the label above the field).
+	///
+	/// Игра по «Откуда» (для подписи справа над полем).
 	fn detected(&self) -> Option<Game> {
 		if self.src.trim().is_empty() {
 			return None;
@@ -558,6 +636,9 @@ impl App {
 		self.flash = Some((s.to_string(), Instant::now()));
 	}
 
+	/// The File mask field, shared by both tabs.
+	///
+	/// Поле «Маска файлов»: общее для обеих вкладок.
 	fn mask_field(&mut self, ui: &mut egui::Ui, p: &Pal, mr: Rect, busy: bool) {
 		let mut r = ui.new_child(egui::UiBuilder::new().max_rect(mr));
 		r.painter().rect(mr, 8, p.surface, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
@@ -997,6 +1078,9 @@ impl eframe::App for App {
 	}
 }
 
+/// The same folder, even if the paths are written differently.
+///
+/// Одна и та же папка, даже если пути записаны по-разному.
 fn same_dir(a: &std::path::Path, b: &std::path::Path) -> bool {
 	if a == b {
 		return true;
@@ -1010,6 +1094,9 @@ fn same_dir(a: &std::path::Path, b: &std::path::Path) -> bool {
 	}
 }
 
+/// Dashed frame with rounded corners (approximated along the sides).
+///
+/// Пунктирная рамка со скруглёнными углами (приближённо — по сторонам).
 fn dashed_rect(ui: &egui::Ui, r: Rect, c: Color32) {
 	let s = Stroke::new(2.0_f32, c);
 	let p = ui.painter();
@@ -1032,6 +1119,9 @@ fn dashed_rect(ui: &egui::Ui, r: Rect, c: Color32) {
 	}
 }
 
+/// Window icon (the same as the exe's: icons/liberl_tool.ico).
+///
+/// Значок окна (тот же, что у exe: icons/liberl_tool.ico).
 fn window_icon_liberl() -> egui::IconData {
 	let png: &[u8] = include_bytes!("icons/liberl_tool.png");
 	match image::load_from_memory(png) {
@@ -1059,6 +1149,11 @@ pub fn run() {
 	}
 }
 
+/// Folder structure step: By section creates the section folders in the project (decompiling puts the files
+/// into them); As in the game removes empty section folders (folders with files are left alone).
+///
+/// Шаг «Структура папок»: «По разделам» — создать в папке проекта папки разделов (по ним разборка
+/// раскладывает файлы), «Как в игре» — убрать пустые папки разделов (с файлами — не трогаются).
 fn apply_sections(proj: &str, on: bool) {
 	let proj = std::path::Path::new(proj.trim());
 	if proj.as_os_str().is_empty() {

@@ -1,3 +1,9 @@
+//! Which game: the Trails in the Sky 1st Chapter remake (sora_1st.exe) or 2nd Chapter (sora_2nd.exe).
+//! They share the engine and formats (.pac FPAC, #TBL, #scp); they differ in the table records.
+//!
+//! Какая игра: ремейк Trails in the Sky 1st Chapter (sora_1st.exe) или 2nd Chapter (sora_2nd.exe).
+//! Движок и форматы у них общие (.pac FPAC, #TBL, #scp); отличаются наборы записей в таблицах.
+
 #[allow(unused_imports)]
 use crate::{leprintln, lformat, lprintln};
 #[allow(unused_imports)]
@@ -20,12 +26,18 @@ impl Game {
 			Game::Sky2 => "Trails in the Sky 2nd Chapter",
 		}
 	}
+	/// Game tag in the table schemas (Sky has no schemas: the fields are inferred from the data).
+	///
+	/// Метка игры в схемах таблиц (схем для Sky нет — поля определяются по данным).
 	pub fn schema_tag(self) -> &'static str {
 		match self {
 			Game::Sky1 => "Sora1",
 			Game::Sky2 => "Sora2",
 		}
 	}
+	/// Number in the .ini settings (3 and 4, as already written in saved settings).
+	///
+	/// Номер в настройках .ini (3 и 4 — так записаны в уже сохранённых настройках).
 	fn code(self) -> u8 {
 		match self {
 			Game::Sky1 => 3,
@@ -59,6 +71,9 @@ pub fn current() -> Game {
 	Game::from_code(CURRENT.load(Ordering::Relaxed))
 }
 
+/// Detects the game from a folder: sora_1st.exe / sora_2nd.exe, the pac\steam folder, the project mark or the folder name.
+///
+/// Определить игру по папке: sora_1st.exe / sora_2nd.exe, папка pac\steam, отметка проекта или имя папки.
 pub fn detect(dir: &Path) -> Option<Game> {
 	let mut d = Some(dir);
 	for _ in 0..3 {
@@ -115,11 +130,17 @@ fn detect_here(p: &Path) -> Option<Game> {
 	found
 }
 
+/// Game mark file in a folder: .kiseki_game.txt (older projects: .kai_game.txt).
+///
+/// Файл отметки игры в папке: .kiseki_game.txt, у старых проектов — .kai_game.txt.
 pub fn marker(dir: &Path) -> std::path::PathBuf {
 	let new = dir.join(".kiseki_game.txt");
 	if new.is_file() { new } else { dir.join(".kai_game.txt") }
 }
 
+/// Remembers the game in the project folder.
+///
+/// Запомнить игру в папке проекта.
 pub fn remember(proj: &Path, g: Game) {
 	let _ = std::fs::write(proj.join(".kiseki_game.txt"), g.key());
 	let _ = std::fs::remove_file(proj.join(".kai_game.txt"));

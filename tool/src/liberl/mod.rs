@@ -1,3 +1,7 @@
+//! Trails in the Sky 1st / 2nd Chapter: archives (pac), scripts (scena), binary JSON (bjson), tables (tbl, tbl_json), textures (dds), jobs and comparison (compare, checks).
+//!
+//! Trails in the Sky 1st / 2nd Chapter: архивы (pac), скрипты (scena), двоичный JSON (bjson), таблицы (tbl, tbl_json), текстуры (dds), задания и Сверка (compare, checks).
+
 #[allow(unused_imports)]
 use crate::{leprintln, lformat, lprintln};
 #[allow(unused_imports)]

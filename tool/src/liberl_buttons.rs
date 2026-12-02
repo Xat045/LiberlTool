@@ -1,3 +1,26 @@
+//! Icons in the Compare text for Sky (LiberlCompare): <I…> codes are drawn with pictures from the game's textures.
+//!
+//! * <I0>…<I440> are cells of icons.png (21×21, 48-pixel cells): items, statuses, "!" markers. Shown as they are.
+//! * <I900> and up are "actions". Which button an action uses is stored in the game's executable, so the default
+//!   buttons come from the Button Config screen and the game's help; the rest are assigned to a gamepad button
+//!   (by position: "bottom", "R3"…) and separately to a key. The pictures come from icons_button.png (the game's
+//!   buttons and keys, 48-pixel grid).
+//!
+//! Textures: the "Icons\Sky-1" and "Icons\Sky-2" sets in data.dat.
+//!
+//! Display only: nothing is written to the translation files.
+//!
+//! Значки в тексте Сверки Sky (LiberlCompare): коды <I…> показываются картинками из текстур игры.
+//!
+//! * <I0>…<I440> — ячейки icons.png (21×21 по 48 точек): предметы, статусы, «!»-точки. Показываются сами.
+//! * <I900> и выше — «действия». Какая это кнопка, записано в самой программе игры, поэтому кнопки по умолчанию взяты
+//! с экрана «Button Config» и из справки игры, остальное назначается кнопкой геймпада (по месту: «нижняя», «R3»…)
+//! и отдельно — клавишей. Значок — из icons_button.png (кнопки и клавиши игры, сетка 48 точек).
+//!
+//! Текстуры — наборы «Значки\Sky-1», «Значки\Sky-2» в data.dat.
+//!
+//! Только для показа: в файлы перевода ничего не пишется.
+
 #[allow(unused_imports)]
 use liberl_tool::{leprintln, lformat, lprintln};
 #[allow(unused_imports)]
@@ -6,21 +29,39 @@ use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
+/// Placeholder character for an <In> code in the text (Unicode private use area, never used in the game texts).
+///
+/// Символ-заместитель для кода <In> в тексте (частная область Unicode, в текстах игр не встречается).
 pub const SENT0: u32 = 0xF0000;
+/// Number of cells in the icons.png texture (21×21).
+///
+/// Номера ячеек текстуры icons.png (21×21).
 pub const ATLAS_MAX: u32 = 441;
 
+/// Icon sets: Sky 1st / 2nd.
+///
+/// Наборы значков: Sky 1st / 2nd.
 pub fn games() -> &'static [(&'static str, &'static str)] {
 	&SKY_GAMES
 }
 
+/// True if the code is an icon from the game texture (shown as is), not an action button.
+///
+/// Значок из текстуры игры (показывается сам), а не кнопка-действие.
 pub fn is_atlas(n: u32) -> bool {
 	n < ATLAS_MAX
 }
 
+/// How the code is written in the text: <I912>.
+///
+/// Как код записан в тексте: <I912>.
 pub fn code_label(n: u32) -> String {
 	format!("<I{n}>")
 }
 
+/// Device names: the five sets of icons_button.png and the keyboard.
+///
+/// Названия устройств: пять наборов icons_button.png и клавиатура.
 pub fn devices() -> [&'static str; 6] {
 	sky_devices()
 }
@@ -51,14 +92,23 @@ pub fn pad_table() -> Vec<(&'static str, &'static str)> {
 ]
 }
 
+/// Keys and mouse: (key, row, column) in the game's button texture.
+///
+/// Клавиши и мышь: (ключ, строка, столбец) в текстуре кнопок игры.
 pub fn keys() -> Vec<(String, u32, u32)> {
 	keys_sky()
 }
 
+/// Default button: from the Button Config screen and the game's help.
+///
+/// Кнопка по умолчанию — экран «Button Config» и справка игры.
 pub fn default_pad(n: u32) -> Option<&'static str> {
 	default_pad_sky(n)
 }
 
+/// What the code does: the code names in t_text.
+///
+/// Что делает код — названия кодов в t_text.
 pub fn action_name(n: u32) -> Option<&'static str> {
 	action_name_sky(n)
 }
@@ -67,23 +117,38 @@ pub struct Buttons {
 	pub on: bool,
 	pub device: usize,
 	pub game_dir: String,
+	/// code number -> gamepad button (a key from PAD)
+	///
+	/// номер -> кнопка геймпада (ключ из PAD)
 	pub pad: BTreeMap<u32, String>,
+	/// code number -> keyboard key
+	///
+	/// номер -> клавиша
 	pub kb: BTreeMap<u32, String>,
 	icons: Option<image::RgbaImage>,
 	prompts: Option<image::RgbaImage>,
 	loaded_from: String,
 	cache: HashMap<String, Option<(TextureHandle, f32)>>,
+	/// icon width / height (for its place in the line; computed without the graphics card)
+	///
+	/// ширина/высота значка (для места в строке; считается без видеокарты)
 	aspects: std::cell::RefCell<HashMap<String, f32>>,
 	nonempty: std::cell::RefCell<HashMap<String, bool>>,
 	pub status: String,
 }
 
+/// File with the button assignments.
+///
+/// Назначения кнопок.
 pub fn map_file() -> &'static str {
 	"LiberlCompare_buttons.txt"
 }
 
 pub use liberl_tool::pack;
 
+/// The "Icons" folder next to the program.
+///
+/// Папка «Значки» рядом с программой.
 pub fn icons_root() -> PathBuf {
 	crate::gui_common::exe_dir().join(tr("Значки", "Icons"))
 }
@@ -124,6 +189,9 @@ impl Buttons {
 		let _ = std::fs::write(crate::gui_common::exe_dir().join(map_file()), s);
 	}
 
+	/// Loads the icons of the chosen set (from data.dat or the "Icons" folder) if they are not loaded yet.
+	///
+	/// Загрузить значки выбранного набора («data.dat» или папка «Значки»), если ещё не загружены.
 	pub fn ensure_loaded(&mut self) {
 		if !SKY_GAMES.iter().any(|g| g.1 == self.game_dir.trim()) {
 			let l = self.game_dir.to_lowercase().replace([' ', '_'], "-");
@@ -166,6 +234,9 @@ impl Buttons {
 			lformat!("icons.png (предметы, статусы, «!») — {} · icons_button.png (кнопки и клавиши) — {}", "icons.png (items, statuses, \'!\'): {} · icons_button.png (buttons and keys): {}", yes(self.icons.is_some()), yes(self.prompts.is_some()))
 		};
 	}
+	/// Whether the code will be drawn as an icon (otherwise as a framed number).
+	///
+	/// Будет ли код нарисован значком (иначе — номер в рамке).
 	pub fn drawable(&self, n: u32) -> bool {
 		if is_atlas(n) {
 
@@ -177,14 +248,23 @@ impl Buttons {
 		}
 	}
 
+	/// Gamepad button of a code: the user's assignment or the one from the game files.
+	///
+	/// Кнопка геймпада кода: своя (назначенная) или из файлов игры.
 	pub fn pad_of(&self, n: u32) -> Option<String> {
 		self.pad.get(&n).cloned().or_else(|| default_pad(n).map(str::to_string))
 	}
 
+	/// Assigned by the user (not taken from the game files).
+	///
+	/// Назначено вручную (а не взято из файлов игры).
 	pub fn is_custom(&self, n: u32) -> bool {
 		if self.device == 5 { self.kb.contains_key(&n) } else { self.pad.contains_key(&n) }
 	}
 
+	/// Keyboard key assigned to a code.
+	///
+	/// Клавиша кода (назначенная).
 	pub fn kb_of(&self, n: u32) -> Option<String> {
 		self.kb.get(&n).cloned()
 	}
@@ -193,15 +273,28 @@ impl Buttons {
 		self.icons.is_some() || self.prompts.is_some()
 	}
 
+	/// Texture of a key: 0 is the icons (icons.png), anything else is buttons and keys (icons_button.png).
+	///
+	/// Какая текстура у ключа: 0 — значки (icons.png), остальное — кнопки и клавиши (icons_button.png).
 	fn src_img(&self, src: u8) -> Option<&image::RgbaImage> {
 		if src == 0 { self.icons.as_ref() } else { self.prompts.as_ref() }
 	}
 
+	/// The assignment or the device changed: the icons must be rebuilt.
+	///
+	/// Сменили назначение или устройство — значки пересобрать.
 	pub fn changed(&mut self) {
 		self.cache.retain(|k, _| k.starts_with("i:"));
 		self.aspects.borrow_mut().retain(|k, _| k.starts_with("i:"));
 	}
 
+	/// Key of the icon of code n on the chosen device and its places in the texture: (key, [(x, y, w, h)], source).
+	/// A combination ("L2+R2", "Ctrl+Q") has several places, drawn side by side with "+".
+	/// Source: 0 icons (icons.png), 1 buttons, 2 keys.
+	///
+	/// Ключ значка кода n на выбранном устройстве и его места в текстуре: (ключ, [(x, y, w, h)], это icons.png).
+	/// Комбинация («L2+R2», «Ctrl+Q») — несколько мест, рисуются рядом через «+».
+	/// Источник: 0 — значки (icons.png / c_icon1), 1 — кнопки, 2 — клавиши.
 	fn locate(&self, n: u32) -> Option<Located> {
 		if n < ATLAS_MAX {
 
@@ -217,6 +310,9 @@ impl Buttons {
 
 	}
 
+	/// Cells of all buttons of a key (for a combination, of each part).
+	///
+	/// Места всех кнопок ключа (для комбинаций — каждой части).
 	fn cells_of(key: &str) -> Option<Vec<(u32, u32, u32, u32)>> {
 		let (pre, body) = if let Some(b) = key.strip_prefix("k:") {
 			("k:".to_string(), b)
@@ -240,6 +336,9 @@ impl Buttons {
 		Some(v)
 	}
 
+	/// Width / height of the icon of code n (by the opaque part of the picture).
+	///
+	/// Ширина/высота значка кода n (по непрозрачной части картинки).
 	pub fn aspect(&self, n: u32) -> f32 {
 		let Some((key, rects, src)) = self.locate(n) else { return 1.0 };
 		if let Some(a) = self.aspects.borrow().get(&key) {
@@ -251,6 +350,9 @@ impl Buttons {
 		a
 	}
 
+	/// Cuts an icon out without its transparent margins.
+	///
+	/// Вырезать значок без прозрачных полей.
 	fn trimmed(img: &image::RgbaImage, x: u32, y: u32, w: u32, h: u32) -> Option<image::RgbaImage> {
 		if x + w > img.width() || y + h > img.height() {
 			return None;
@@ -271,6 +373,9 @@ impl Buttons {
 		Some(image::imageops::crop_imm(&sub, x0, y0, x1 - x0, y1 - y0).to_image())
 	}
 
+	/// One icon or a combination: the parts side by side with "+" between them.
+	///
+	/// Один значок или комбинация: части рядом, между ними «+».
 	fn compose(img: &image::RgbaImage, rects: &[(u32, u32, u32, u32)]) -> Option<image::RgbaImage> {
 		let parts: Vec<image::RgbaImage> = rects.iter().map(|&(x, y, w, h)| Self::trimmed(img, x, y, w, h)).collect::<Option<_>>()?;
 		if parts.len() == 1 {
@@ -311,6 +416,9 @@ impl Buttons {
 		(tex, t.width() as f32 / t.height() as f32)
 	}
 
+	/// Icon of code n on the chosen device: (texture, width / height). None if it is not found or not assigned.
+	///
+	/// Значок для кода n на выбранном устройстве: (текстура, ширина/высота). None — не найден или не назначен.
 	pub fn icon(&mut self, ctx: &egui::Context, n: u32) -> Option<(TextureHandle, f32)> {
 		let (key, rects, src) = self.locate(n)?;
 		if let Some(v) = self.cache.get(&key) {
@@ -322,6 +430,9 @@ impl Buttons {
 		v
 	}
 
+	/// Icon of a button by its key "p:device:button" / "k:key" (for the palette in the assignment window).
+	///
+	/// Значок кнопки по ключу «p:устройство:кнопка» / «k:клавиша» (для палитры в окне назначения).
 	pub fn cell(&mut self, ctx: &egui::Context, key: &str) -> Option<(TextureHandle, f32)> {
 		if let Some(v) = self.cache.get(key) {
 			return v.clone();
@@ -332,6 +443,9 @@ impl Buttons {
 		v
 	}
 
+	/// Assignment label: "R3", "Q" or nothing.
+	///
+	/// Подпись назначения: «R3», «Q» или пусто.
 	pub fn label(&self, n: u32) -> Option<String> {
 		if self.device == 5 {
 			self.kb_of(n)
@@ -341,6 +455,9 @@ impl Buttons {
 	}
 }
 
+/// Parts of a combination "L2+R2" / "Ctrl+Num +": a "+" at the end of a part (the Num + key) stays with it.
+///
+/// Части комбинации «L2+R2» / «Ctrl+Num +»: «+» в конце части (клавиша Num +) остаётся при ней.
 pub fn split_combo(s: &str) -> Vec<String> {
 	let mut v: Vec<String> = Vec::new();
 	for seg in s.split('+') {
@@ -363,6 +480,9 @@ pub fn split_combo(s: &str) -> Vec<String> {
 	v
 }
 
+/// Replaces <In> codes with placeholder characters (before cleaning, so they are not cut out).
+///
+/// Заменить коды <In> на символы-заместители (до clean, чтобы они не вырезались).
 pub fn mark_codes(s: &str) -> String {
 	let mut out = String::with_capacity(s.len());
 	let mut rest = s;
@@ -383,15 +503,24 @@ pub fn mark_codes(s: &str) -> String {
 	out
 }
 
+/// Whether the text has icon codes (a quick check before markup).
+///
+/// Есть ли в тексте коды значков (быстрая проверка перед разметкой).
 pub fn has_codes(s: &str) -> bool {
 	s.contains("<I")
 }
 
+/// Placeholder character -> code number.
+///
+/// Символ-заместитель -> номер кода.
 pub fn code_of(c: char) -> Option<u32> {
 	let v = c as u32;
 	(SENT0..SENT0 + 0xFFFF).contains(&v).then(|| v - SENT0)
 }
 
+/// All <In> codes in the Russian text: number -> (how many times, an example of the text around it).
+///
+/// Все коды <In> в русском тексте: номер -> (сколько раз, пример текста вокруг).
 pub fn scan(texts: impl Iterator<Item = String>) -> BTreeMap<u32, (usize, String)> {
 	let mut m: BTreeMap<u32, (usize, String)> = BTreeMap::new();
 	for t in texts {
@@ -421,8 +550,17 @@ pub fn sky_devices() -> [&'static str; 6] {
 	["PlayStation", "Xbox", "Nintendo Switch", "Steam Deck", "PlayStation 4", tr("Клавиатура", "Keyboard")]
 }
 
+/// First row of each set in icons_button.png (48-pixel grid): PS5, Xbox, Switch, Steam Deck, PS4 (colored).
+///
+/// Sky: первая строка набора в icons_button.png (сетка 48 точек): PS5, Xbox, Switch, Steam Deck, PS4 (цветной).
 pub(crate) const SKY_SET_ROW: [u32; 5] = [6, 9, 0, 12, 3];
 
+/// Place of a button in an icons_button.png set: (row in the set, column, width in cells).
+/// Buttons by position: the first column is the right one (○ / A on Switch / B on Xbox), the second the bottom one (×),
+/// the third the top one, the fourth the left one.
+///
+/// Sky: место кнопки в наборе icons_button.png — (строка в наборе, столбец, ширина в клетках).
+/// Кнопки по месту: в первом столбце правая (○ / A Switch / B Xbox), во втором нижняя (×), в третьем верхняя, в четвёртом левая.
 pub(crate) fn sky_pad_cell(key: &str) -> Option<(u32, u32, u32)> {
 	Some(match key {
 		"east" => (0, 0, 1),
@@ -450,6 +588,9 @@ pub(crate) fn sky_pad_cell(key: &str) -> Option<(u32, u32, u32)> {
 	})
 }
 
+/// Keys and mouse in icons_button.png: (key, row, column), 48-pixel grid.
+///
+/// Sky: клавиши и мышь в icons_button.png — (ключ, строка, столбец), сетка 48 точек.
 pub(crate) fn keys_sky() -> Vec<(String, u32, u32)> {
 	let mut v = Vec::new();
 	let mut row = |r: u32, names: &[&str]| {
@@ -474,6 +615,9 @@ pub(crate) fn keys_sky() -> Vec<(String, u32, u32)> {
 	v
 }
 
+/// Default buttons (PlayStation): from the Button Config screen of Sky 1st / 2nd and the code names in t_text (TXT_STEAM_BUTTON_*).
+///
+/// Sky: кнопки по умолчанию (PlayStation) — по экрану «Button Config» Sky 1st / 2nd и названиям кодов в t_text (TXT_STEAM_BUTTON_*).
 pub(crate) fn default_pad_sky(n: u32) -> Option<&'static str> {
 	Some(match n {
 		900 | 1516 => "south",
@@ -535,6 +679,9 @@ pub(crate) fn default_pad_sky(n: u32) -> Option<&'static str> {
 	})
 }
 
+/// What the code does: from t_text (TXT_STEAM_BUTTON_*) and the t_help help.
+///
+/// Sky: что делает код — из t_text (TXT_STEAM_BUTTON_*) и справки t_help.
 pub(crate) fn action_name_sky(n: u32) -> Option<&'static str> {
 	Some(match n {
 		900 => tr("подтвердить / говорить / осмотреть", "confirm / talk / examine"),
@@ -649,6 +796,12 @@ pub(crate) fn action_name_sky(n: u32) -> Option<&'static str> {
 	})
 }
 
+/// Icon sets: the "Icons\<folder>" folder (in data.dat): (name, folder).
+///
+/// Sky: наборы значков — папка «Значки\<папка>» (в data.dat): (название, папка).
 pub const SKY_GAMES: [(&str, &str); 2] = [("Sky 1st", "Sky-1"), ("Sky 2nd", "Sky-2")];
 
+/// where an icon is: (atlas key, rectangles x, y, width, height in it, source)
+///
+/// где лежит значок: (ключ атласа, прямоугольники x, y, ширина, высота в нём, источник)
 type Located = (String, Vec<(u32, u32, u32, u32)>, u8);

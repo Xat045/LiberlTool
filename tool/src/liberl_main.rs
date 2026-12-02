@@ -1,4 +1,13 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+//! LiberlTool: decompiles and builds the remakes The Legend of Heroes: Trails in the Sky 1st Chapter and 2nd Chapter.
+//! Scripts #scp, tables #TBL, textures .dds; the archives are .pac (FPAC) in pac\steam, and building rebuilds them.
+//! Without parameters it opens the window; with parameters it is a command line tool (see USAGE).
+//!
+//! LiberlTool — декомпиляция и сборка ремейков The Legend of Heroes: Trails in the Sky 1st Chapter и 2nd Chapter.
+//! Скрипты #scp, таблицы #TBL, текстуры .dds; архивы — .pac (FPAC)
+//! в pac\steam, а сборка — пересборкой этих архивов.
+//! Без параметров открывается окно; с параметрами — командная строка (см. USAGE).
+
 #[allow(unused_imports)]
 use liberl_tool::{leprintln, lformat, lprintln};
 #[allow(unused_imports)]
@@ -143,6 +152,9 @@ fn cli(args: Vec<String>) -> i32 {
 	if s.failed > 0 { 1 } else { 0 }
 }
 
+/// One file there and back. 2nd Chapter textures may be in an LZ4 frame: it is removed, and put back the same way when building.
+///
+/// Один файл туда и обратно. Текстуры 2nd Chapter бывают в кадре LZ4 — он снимается и при сборке ставится так же.
 fn single_file(f: Option<PathBuf>) -> i32 {
 	let Some(f) = f else {
 		leprintln!("не указан файл\n\n{USAGE}", "no file given\n\n{USAGE}");

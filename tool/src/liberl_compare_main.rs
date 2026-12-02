@@ -1,4 +1,15 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+//! LiberlCompare: comparison of translations of the Trails in the Sky 1st / 2nd Chapter remakes, the original and
+//! the Russian text side by side, with search. The original is a LiberlTool project or the game folder itself
+//! (pac\steam\script_en.pac, table_en.pac); the translation is a LiberlTool project or a translation mod with .pac archives.
+//! Without parameters it opens the window; with parameters it searches in the console:
+//! LiberlCompare <original folder> <translation folder> <search>.
+//!
+//! LiberlCompare — Сверка перевода ремейков Trails in the Sky 1st / 2nd Chapter: английский и русский текст рядом, с поиском.
+//! Английский — проект LiberlTool или прямо папка игры (pac\steam\script_en.pac,
+//! table_en.pac); русский — проект LiberlTool или русификатор с архивами .pac.
+//! Без параметров — окно; с параметрами — поиск в консоли: LiberlCompare <английская папка> <русская папка> <поиск>.
+
 #[allow(unused_imports)]
 use liberl_tool::{leprintln, lformat, lprintln};
 #[allow(unused_imports)]

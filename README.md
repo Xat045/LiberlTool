@@ -22,6 +22,7 @@ Both programs need Windows and a graphics card with OpenGL 2 or later.
 - [Command line](#command-line)
 - [Building from source](#building-from-source)
 - [Credits](#credits)
+- [License](#license)
 
 ## Screenshots
 
@@ -180,6 +181,8 @@ LiberlTool file <file> [sky1|sky2]
 
 You need Windows, [Rust](https://rustup.rs) and Visual Studio Build Tools with a Windows SDK. The toolchain version is set in `rust-toolchain.toml`.
 
+The source code has comments in English and Russian that explain what each part does.
+
 ```
 cargo build --release -p liberl-tool
 ```
@@ -197,3 +200,7 @@ This project includes modified copies of these libraries in the `libs` folder. A
 - [Lucide](https://lucide.dev): interface icons, see [the license](tool/src/icons/LICENSE).
 
 The Legend of Heroes and all game assets belong to Nihon Falcom. This is an unofficial fan project, and you need your own copy of the games.
+
+## License
+
+The code of this project is released under the [MIT license](LICENSE). The libraries in `libs` remain the work of their authors (see [Credits](#credits)), and the interface icons are under the [Lucide license](tool/src/icons/LICENSE).

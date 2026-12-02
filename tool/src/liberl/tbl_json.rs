@@ -1,3 +1,19 @@
+//! Tables .tbl <-> JSON: all record fields with names.
+//!
+//! The field schemas are the same as in tbl.rs (the source and license are there). Building relies on the original table:
+//! numbers change in place and changed strings are appended at the end, so without edits the file matches the game byte
+//! for byte. For a section without a schema the fields are inferred from the data: strings field<offset>, numbers
+//! int<offset>, float<offset> and so on (they have no real names). Records can't be added or removed.
+//! Files of the older form with records {"data": "AA BB …"} are built too.
+//!
+//! Таблицы .tbl <-> JSON: все поля записей с именами.
+//!
+//! Схемы полей — те же, что у tbl.rs (источник и лицензия — там). Сборка опирается на исходную таблицу: числа меняются
+//! на месте, изменённые строки дописываются в конец файла, поэтому без правок файл совпадает с игрой побайтно.
+//! Для раздела без схемы поля определяются по самим данным: строки field<смещение>, числа int<смещение>,
+//! float<смещение> и т. п. (настоящих имён у них нет). Добавлять и удалять записи нельзя.
+//! Файлы прежнего вида с записями {"data": "AA BB …"} тоже собираются.
+
 #[allow(unused_imports)]
 use crate::{leprintln, lformat, lprintln};
 #[allow(unused_imports)]
@@ -7,6 +23,9 @@ use std::collections::HashMap;
 use serde_json::{json, Map, Value};
 
 static SCHEMAS: &str = include_str!("liberl_schemas.json");
+/// Mark in a section header: the fields were inferred from the data.
+///
+/// Метка в заголовке раздела: поля определены по данным.
 const AUTO: &str = "auto";
 
 struct Sec {
@@ -38,6 +57,12 @@ fn sections(d: &[u8]) -> Result<Vec<Sec>, String> {
 	Ok(out)
 }
 
+/// Schema of a section: the one for this game and record size, otherwise any with the same size, otherwise inferred
+/// from the data. Another game's schema with the same size may not fit (t_npc): then the records can't be read and the
+/// fields are inferred from the data.
+///
+/// Схема раздела: своя игра и размер записи, иначе любая с тем же размером, иначе определённая по данным.
+/// Схема другой игры с тем же размером может не подойти (t_npc): тогда записи не читаются, и поля определяются по данным.
 fn schema_for(d: &[u8], s: &Sec, end: usize) -> Option<(String, Map<String, Value>)> {
 	thread_local! {
 		static DB: Value = serde_json::from_str(SCHEMAS).unwrap();
@@ -62,6 +87,9 @@ fn data_end(secs: &[Sec]) -> usize {
 	secs.iter().map(|s| s.start + s.len * s.count).max().unwrap_or(0)
 }
 
+/// Every record of the section points to a string at the end of the file at this offset.
+///
+/// Все записи раздела в этом месте указывают на строки в конце файла.
 fn is_text_ptr(d: &[u8], s: &Sec, off: usize, end: usize) -> bool {
 	let mut any = false;
 	for i in 0..s.count {
@@ -99,6 +127,9 @@ fn is_float(d: &[u8], s: &Sec, off: usize) -> bool {
 	any
 }
 
+/// Fields of a section without a schema, from the values in all records. The rule depends only on the original table, not on edits.
+///
+/// Поля раздела без схемы — по значениям во всех записях. Правило не зависит от правок: опирается на исходную таблицу.
 fn infer(d: &[u8], s: &Sec, end: usize) -> Option<Map<String, Value>> {
 	if s.count == 0 || s.len == 0 {
 		return None;
@@ -169,6 +200,9 @@ fn hex(b: &[u8]) -> String {
 	b.iter().map(|x| format!("{x:02X}")).collect::<Vec<_>>().join(" ")
 }
 
+/// Value of a field. None if it can't be read (the section is then written as hex).
+///
+/// Значение поля. None — поле не читается (раздел тогда выводится как hex).
 fn read(d: &[u8], pos: &mut usize, ty: &Value) -> Option<Value> {
 	if let Some(o) = ty.as_object() {
 		let n = o.get("size")?.as_u64()?;
@@ -217,6 +251,9 @@ fn read(d: &[u8], pos: &mut usize, ty: &Value) -> Option<Value> {
 	None
 }
 
+/// Table -> JSON. Checks that the JSON builds back into the same file.
+///
+/// Таблица -> JSON. Проверяет, что JSON собирается обратно в тот же файл.
 pub fn decompile(d: &[u8]) -> Result<Vec<u8>, String> {
 	let secs = sections(d)?;
 	let end = data_end(&secs);
@@ -377,6 +414,9 @@ fn parse_hex(s: &str, what: &str) -> Result<Vec<u8>, String> {
 	s.split_whitespace().map(|x| u8::from_str_radix(x, 16).map_err(|_| lformat!("{what}: неверные данные «{x}»", "{what}: invalid data '{x}'"))).collect()
 }
 
+/// JSON + the original table -> a new table.
+///
+/// JSON + исходная таблица -> новая таблица.
 pub fn compile(src: &[u8], orig: &[u8]) -> Result<Vec<u8>, String> {
 	let text = std::str::from_utf8(src).map_err(|_| tr("файл не в кодировке UTF-8", "the file is not in UTF-8").to_string())?;
 	let doc: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| lformat!("ошибка JSON: {e}", "JSON error: {e}"))?;
@@ -423,6 +463,9 @@ pub fn compile(src: &[u8], orig: &[u8]) -> Result<Vec<u8>, String> {
 	Ok(o.b)
 }
 
+/// Text for Compare: (ID "Section#number.field", text), the same IDs as in the Excel table.
+///
+/// Текст для Сверки: (ID «Раздел#номер.поле», текст) — те же ID, что в таблице Excel.
 pub fn texts(doc: &Value) -> Vec<(String, String)> {
 	let mut out = Vec::new();
 	for block in doc.get("data").and_then(|v| v.as_array()).into_iter().flatten() {

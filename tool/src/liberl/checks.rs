@@ -1,3 +1,7 @@
+//! Automatic translation checks (the Checks tab): service codes, untranslated lines, placeholders.
+//!
+//! Автопроверки перевода (вкладка «Проверки» Сверки): служебные коды, непереведённые реплики, подстановки.
+
 #[allow(unused_imports)]
 use crate::{leprintln, lformat, lprintln};
 #[allow(unused_imports)]
@@ -17,6 +21,9 @@ pub fn cats() -> [(&'static str, &'static str, u8); 4] {
 ]
 }
 
+/// Description of a section.
+///
+/// Пояснение к разделу.
 pub fn cat_desc(i: usize) -> &'static str {
 	cats()[i].1
 }
@@ -24,23 +31,41 @@ pub fn cat_desc(i: usize) -> &'static str {
 pub const CAT_CODES: usize = 0;
 pub const CAT_UNTR: usize = 1;
 pub const CAT_FMT: usize = 2;
+/// the line is in the original but not in the Russian text
+///
+/// строка есть в оригинале, а в русском её нет
 pub const CAT_MISS: usize = 3;
 
+/// The file could not be read (a JSON error, for example "\\" without n): pair = NO_PAIR, what = the error text.
+///
+/// Файл не прочитался (ошибка JSON, например «\\» без n): pair = NO_PAIR, what = текст ошибки.
 pub const NO_PAIR: usize = usize::MAX;
 
 #[derive(Clone, Debug)]
 pub struct Finding {
 	pub cat: usize,
+	/// index in Data::pairs
+	///
+	/// индекс в Data::pairs
 	pub pair: usize,
+	/// what is wrong: "lost: </C>", English words…
+	///
+	/// что не так: «потеряно: </C>», английские слова…
 	pub what: String,
 }
 
 #[derive(Default)]
 pub struct Report {
 	pub findings: Vec<Finding>,
+	/// how many lines were checked
+	///
+	/// сколько реплик проверено
 	pub checked: usize,
 }
 
+/// Service code starting at c[i]: (the code without spaces inside, how many characters it takes).
+///
+/// Служебный код, начинающийся с c[i]: (код без пробелов внутри, сколько символов занимает).
 fn token_at(c: &[char], i: usize) -> Option<(String, usize)> {
 	let close = match c[i] {
 		'{' => '}',
@@ -53,6 +78,9 @@ fn token_at(c: &[char], i: usize) -> Option<(String, usize)> {
 	ok.then(|| (format!("{}{}{}", c[i], inner, close), j + 2))
 }
 
+/// Service codes: {16}, {tab}, <C1>, </C>, <K>… (spaces inside a tag are ignored).
+///
+/// Служебные коды: {16}, {tab}, <C1>, </C>, <K>… (пробелы внутри тега не считаются).
 fn tokens(s: &str) -> Vec<String> {
 	let c: Vec<char> = s.chars().collect();
 	let mut out = Vec::new();
@@ -69,6 +97,9 @@ fn tokens(s: &str) -> Vec<String> {
 	out
 }
 
+/// Codes without Japanese typography (it shouldn't be in the translation, and the translation sets its own colors).
+///
+/// Коды без японской типографики (её в переводе быть не должно — и наоборот, свои цвета перевод ставит сам).
 fn jp_free(v: Vec<String>) -> Vec<String> {
 	let typo = |t: &str| {
 		let low_num = |p: &str| t.strip_prefix(p).and_then(|r| r.strip_suffix('>')).is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()));
@@ -77,6 +108,9 @@ fn jp_free(v: Vec<String>) -> Vec<String> {
 	v.into_iter().filter(|t| !typo(t)).collect()
 }
 
+/// Text without service codes (the same codes `tokens` finds, including ones with spaces inside).
+///
+/// Текст без служебных кодов (те же коды, что находит `tokens`, в том числе с пробелами внутри).
 fn strip(s: &str) -> String {
 	let c: Vec<char> = s.chars().collect();
 	let mut out = String::with_capacity(s.len());
@@ -107,10 +141,16 @@ fn diff(a: &HashMap<String, usize>, b: &HashMap<String, usize>) -> Vec<String> {
 	v
 }
 
+/// Japanese characters: kana and kanji.
+///
+/// Японские знаки: кана и иероглифы.
 fn has_jp(s: &str) -> bool {
 	s.chars().any(|c| ('\u{3040}'..='\u{30ff}').contains(&c) || ('\u{4e00}'..='\u{9fff}').contains(&c))
 }
 
+/// A file with scene lines (.json).
+///
+/// Файл с репликами сцен — .json.
 fn is_dialogue(file: &str) -> bool {
 	file.ends_with(".json")
 }
@@ -119,6 +159,9 @@ fn has_cyr(s: &str) -> bool {
 	s.chars().any(|c| ('а'..='я').contains(&c) || ('А'..='Я').contains(&c) || c == 'ё' || c == 'Ё')
 }
 
+/// Runs of Latin letters (words of 3 letters or more).
+///
+/// Подряд идущие латинские буквы (слово ≥ 3 букв).
 fn latin_words(s: &str) -> Vec<String> {
 	let mut out = Vec::new();
 	let mut cur = String::new();
@@ -136,6 +179,9 @@ fn latin_words(s: &str) -> Vec<String> {
 	out
 }
 
+/// Language of the second set of files; it decides what counts as untranslated.
+///
+/// На каком языке второй набор файлов — от этого зависит, что считать непереведённым.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Target {
 	Russian,
@@ -143,6 +189,11 @@ enum Target {
 	Japanese,
 }
 
+/// The language is told by the scene lines. Cyrillic in at least 1% of the lines means a Russian translation:
+/// the game's English files have a few Cyrillic lines of their own.
+///
+/// Язык определяется по репликам сцен. Кириллица хотя бы в 1% реплик — русский перевод:
+/// в английских файлах игры встречаются отдельные кириллические реплики.
 fn target_lang(d: &Data) -> Target {
 	let (mut total, mut src_jp, mut tgt_jp, mut tgt_cyr) = (0usize, 0usize, 0usize, 0usize);
 	for p in &d.pairs {
@@ -165,11 +216,24 @@ fn target_lang(d: &Data) -> Target {
 	}
 }
 
+/// Japanese text left in the translation: letters only, not signs such as the ellipsis "・・・".
+/// At least two letters: a single one is usually an emoticon like ヽ(*ﾟ∀ﾟ)ﾉ.
+///
+/// Японский текст в переводе: только буквы, без знаков вроде многоточия «・・・».
+/// От двух букв: одна — это обычно смайлик вроде ヽ(*ﾟ∀ﾟ)ﾉ.
 fn leftover_jp(s: &str) -> Option<String> {
 	let jp: String = s.chars().filter(|c| ('\u{3041}'..='\u{3096}').contains(c) || ('\u{30a1}'..='\u{30fa}').contains(c) || ('\u{4e00}'..='\u{9fff}').contains(c)).collect();
 	(jp.chars().count() >= 2).then_some(jp)
 }
 
+/// Part of a line left untranslated: Japanese characters or an English phrase inside Russian text.
+/// A phrase is three or more Latin words in a row, at least two of them lowercase, so names like "Black Rose Lounge",
+/// one- or two-word terms and titles like "Trails in the Database" (first and last word capitalized) don't count.
+///
+/// Часть реплики, оставшаяся без перевода: японские знаки или английская фраза внутри русского текста.
+/// Фраза — от трёх латинских слов подряд, из них хотя бы два со строчной буквы:
+/// так не считаются названия вроде «Black Rose Lounge» и термины из одного-двух слов.
+/// Названия вроде «Trails in the Database» (первое и последнее слово с заглавной) — тоже.
 fn leftover(s: &str) -> Option<String> {
 	if let Some(jp) = leftover_jp(s) {
 		return Some(jp);
@@ -192,6 +256,11 @@ fn leftover(s: &str) -> Option<String> {
 	good(&run).then(|| run.join(" "))
 }
 
+/// printf placeholders: %d, %s, %2d, %.1f, %lld… ("%%" is the % sign itself). "100%" or "50% damage" are not
+/// placeholders: a conversion letter must follow the % (with optional flags, width and precision).
+///
+/// Подстановки printf: %d, %s, %2d, %.1f, %lld… («%%» — сам знак %). «100%», «50% урона» — не подстановки:
+/// после % должна идти буква преобразования (с флагами, шириной и точностью перед ней).
 pub fn specs(t: &str) -> Vec<String> {
 	let c: Vec<char> = t.chars().collect();
 	let mut out = Vec::new();
@@ -222,12 +291,18 @@ pub fn specs(t: &str) -> Vec<String> {
 	out
 }
 
+/// Debug and service scenes: they have a lot of English "for developers".
+///
+/// Отладочные и служебные сцены — в них много английского «для разработчиков».
 fn is_debug(file: &str) -> bool {
 	let name = file.rsplit('/').next().unwrap_or(file).to_lowercase();
 	let b = name.as_bytes();
 	name.contains("debug") || name.contains("sample") || (b.len() > 1 && b[0] == b'a' && b[1].is_ascii_digit())
 }
 
+/// Broken line break: "\\" without n (or "\\n" as text instead of a line break) that the original doesn't have.
+///
+/// Сломанный перенос: «\\» без n (или «\\n» текстом вместо переноса), которого нет в оригинале.
 fn broken_newline(en: &str, ru: &str) -> Option<String> {
 	let cnt = |s: &str| {
 		let c: Vec<char> = s.chars().collect();
@@ -250,6 +325,9 @@ fn broken_newline(en: &str, ru: &str) -> Option<String> {
 	}
 }
 
+/// Checks all pairs.
+///
+/// Проверить все пары.
 pub fn run(d: &Data) -> Report {
 	let mut r = Report::default();
 	let target = target_lang(d);
@@ -330,6 +408,9 @@ pub fn run(d: &Data) -> Report {
 	r
 }
 
+/// "lost: … · extra: …": what of the original is missing in the translation and the other way round (counting repeats). None if they match.
+///
+/// «потеряно: … · лишнее: …» — чего из оригинала нет в переводе и наоборот (с учётом повторов). None — совпадает.
 fn lost_extra(en: Vec<String>, ru: Vec<String>) -> Option<String> {
 	let (te, tr) = (count(en), count(ru));
 	if te == tr {

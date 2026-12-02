@@ -1,3 +1,7 @@
+//! Interface language: English or Russian (`tr`, `lformat!`, `lprintln!`, `leprintln!`). English is the default; the RU / EN button switches it.
+//!
+//! Язык интерфейса: английский или русский (`tr`, `lformat!`, `lprintln!`, `leprintln!`). По умолчанию английский; кнопка RU / EN переключает.
+
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub static UI_EN: AtomicBool = AtomicBool::new(true);

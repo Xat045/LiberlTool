@@ -1,7 +1,14 @@
+//! Run log of a decompile or build.
+//!
+//! Журнал разборки / сборки.
+
 #[allow(unused_imports)]
 use crate::lang::tr;
 use std::path::PathBuf;
 
+/// Local date and time: ("2026-11-17", "18-40-05").
+///
+/// Местные дата и время: («2026-11-17», «18-40-05»).
 fn now() -> (String, String) {
 	#[cfg(windows)]
 	{
@@ -17,6 +24,11 @@ fn now() -> (String, String) {
 	}
 }
 
+/// Log of each run: `<program folder>\LOG\LOG.txt`, appended at the end.
+/// At the top the summary and the 10 slowest files, below all files with their times (in order), then the log lines.
+///
+/// Журнал каждого запуска: `<папка программы>\LOG\LOG.txt`, дописывается в конец.
+/// Сверху — итог и 10 самых долгих файлов, ниже — все файлы со временем (в порядке, как шли), затем строки журнала.
 pub fn append_run(program: &str, action: &str, game: &str, lines: &[String], times: &[(String, std::time::Duration)], total: std::time::Duration) -> Option<PathBuf> {
 	let dir = std::env::current_exe().ok()?.parent()?.join("LOG");
 	std::fs::create_dir_all(&dir).ok()?;

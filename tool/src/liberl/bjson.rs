@@ -1,3 +1,43 @@
+//! Binary JSON of Sky 1st / 2nd Chapter (`.lay`, `scene/*.json`, `.vfx`, `.mi`, `misc/*.json`) ↔ text JSON.
+//!
+//! Binary file:
+//! ```text
+//! 0x00 "JSON", u32 0, u64 offset of the root value (= end of the key table)
+//! 0x10 key table: { u32 hash; name\0 } in a row (the first key is empty, hash FFFFFFFF)
+//! value: a type byte; if bit 0x10 is not set, a u32 offset of the key entry; then the data:
+//!   0 null, 2 UTF-8 string\0, 3 number f64, 6 boolean (1 byte: 0 or 1),
+//!   4 object / 5 array: u32 N, N × u32 absolute offsets of the members, then the members themselves.
+//! Type 1 doesn't occur in the game files; such a file is left as it is.
+//! ```
+//! Members are stored in document order, while an object's offset table is sorted by key hash.
+//! The hash algorithm is unknown, so the key table with its hashes is written into the text (`"keys"`) and taken from
+//! there when building. Decompiling checks itself: the text must build into the same file byte for byte.
+//!
+//! Text:
+//! ```text
+//! { "kiseki": "liberl-bjson", "data": <value>, "keys": [["", 4294967295], ["Layout", 3261698347], …] }
+//! ```
+//!
+//! Двоичный JSON Sky 1st / 2nd Chapter (`.lay`, `scene/*.json`, `.vfx`, `.mi`, `misc/*.json`) ↔ текстовый JSON.
+//!
+//! Двоичный файл:
+//! ```text
+//! 0x00 "JSON", u32 0, u64 смещение корневого значения (= конец таблицы ключей)
+//! 0x10 таблица ключей: { u32 хеш; имя\0 } подряд (первый ключ пустой, хеш FFFFFFFF)
+//! значение: байт типа; если бит 0x10 не стоит — u32 смещение записи ключа; дальше данные:
+//! 0 null, 2 строка UTF-8\0, 3 число f64, 6 логическое (1 байт: 0 или 1),
+//! 4 объект / 5 массив: u32 N, N × u32 абсолютные смещения членов, затем сами члены.
+//! Тип 1 в файлах игры не встречается — такой файл остаётся как есть.
+//! ```
+//! Члены лежат в файле в порядке документа, а таблица смещений объекта отсортирована по хешу ключа.
+//! Алгоритм хеша неизвестен, поэтому таблица ключей с хешами записывается в текст (`"keys"`) и при сборке
+//! берётся оттуда. Разборка проверяет себя: текст должен собираться в тот же файл байт в байт.
+//!
+//! Текст:
+//! ```text
+//! { "kiseki": "liberl-bjson", "data": <значение>, "keys": [["", 4294967295], ["Layout", 3261698347], …] }
+//! ```
+
 #[allow(unused_imports)]
 use crate::{leprintln, lformat, lprintln};
 #[allow(unused_imports)]
@@ -20,6 +60,9 @@ pub fn is_bjson(d: &[u8]) -> bool {
 
 struct Rd<'a> {
 	d: &'a [u8],
+	/// offset of a key entry -> index in the key table
+	///
+	/// смещение записи ключа -> индекс в таблице ключей
 	keys: std::collections::HashMap<u32, usize>,
 	names: Vec<(String, u32)>,
 	depth: usize,
@@ -35,6 +78,9 @@ impl Rd<'_> {
 		let s = std::str::from_utf8(&rest[..n]).map_err(|_| lformat!("строка не UTF-8 ({at:#x})", "string is not UTF-8 ({at:#x})"))?;
 		Ok((s.to_string(), at + n + 1))
 	}
+	/// value at an offset: (key, an index in the table or None; value; end of the value's data without children)
+	///
+	/// значение по смещению: (ключ — индекс в таблице или None, значение, конец данных значения без детей)
 	fn value(&mut self, at: usize) -> Result<(Option<usize>, V), String> {
 		self.depth += 1;
 		if self.depth > 512 {
@@ -217,6 +263,9 @@ fn num(n: f64) -> Result<String, String> {
 	Ok(format!("{n}"))
 }
 
+/// simple values and short arrays of numbers go on one line
+///
+/// простые значения и короткие массивы чисел — в одну строку
 fn flat(v: &V) -> bool {
 	match v {
 		V::Arr(a) => a.len() <= 16 && a.iter().all(|x| matches!(x, V::Num(_) | V::Bool(_) | V::Null)),
@@ -421,6 +470,9 @@ impl Ps<'_> {
 	}
 }
 
+/// binary JSON -> text; checked: the text builds into the same file byte for byte
+///
+/// двоичный JSON -> текст; с проверкой: текст собирается в тот же файл байт в байт
 pub fn decompile(d: &[u8]) -> Result<String, String> {
 	let (v, keys) = read_bin(d)?;
 	let root_key = d.get(u64::from_le_bytes(d[8..16].try_into().unwrap()) as usize).is_some_and(|t| t & 0x10 == 0);
@@ -451,6 +503,9 @@ pub fn looks_like(src: &str) -> bool {
 	s.starts_with('{') && s.contains("\"liberl-bjson\"")
 }
 
+/// text -> binary JSON
+///
+/// текст -> двоичный JSON
 pub fn compile(text: &str) -> Result<Vec<u8>, String> {
 	let text = text.trim_start_matches('\u{FEFF}');
 	let mut ps = Ps { s: text.as_bytes(), p: 0 };

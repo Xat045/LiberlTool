@@ -1,4 +1,10 @@
 #![allow(dead_code)]
+//! The "What to decompile" and "What to build" windows: a list with checkboxes by section.
+//! The game's .pac archives (pac\steam) or the project folders.
+//!
+//! Окна «Что разбирать» и «Что собрать»: список с галочками по разделам.
+//! LiberlTool: архивы .pac (pac\steam) игры или папки проекта.
+
 #[allow(unused_imports)]
 use liberl_tool::{leprintln, lformat, lprintln};
 #[allow(unused_imports)]
@@ -47,8 +53,14 @@ pub struct Item {
 	pub group: usize,
 	pub on: bool,
 	pub size: u64,
+	/// approximate size after decompiling (0: unknown)
+	///
+	/// примерный размер после разборки (0 — неизвестно)
 	pub unpacked: u64,
 	pub changed: usize,
+	/// build: what will be written (the game archive when rebuilding) and how much
+	///
+	/// сборка: что запишется — архив игры (пересборка), и сколько
 	pub out_key: String,
 	pub out_size: u64,
 }
@@ -59,6 +71,11 @@ pub enum Event {
 	Done,
 }
 
+/// Decompile speed on this computer, in bytes of unpacked files per second (0: not measured yet).
+/// Measured after a decompile longer than 30 s and kept in the program's .ini.
+///
+/// Скорость разборки на этом компьютере — байт разобранных файлов в секунду (0 — ещё не замеряли).
+/// Замеряется после разборки (дольше 30 с), хранится в .ini программы.
 static SPEED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub fn speed() -> f64 {
@@ -69,6 +86,9 @@ pub fn set_speed(v: f64) {
 	SPEED.store(v.to_bits(), std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The same for building: bytes written per second.
+///
+/// То же для сборки — байт записанного в секунду.
 static BUILD_SPEED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub fn build_speed() -> f64 {
@@ -79,6 +99,9 @@ pub fn set_build_speed(v: f64) {
 	BUILD_SPEED.store(v.to_bits(), std::sync::atomic::Ordering::Relaxed);
 }
 
+/// "≈ 25 min", "≈ 1 h 40 min", "less than a minute"
+///
+/// «≈ 25 мин», «≈ 1 ч 40 мин», «меньше минуты»
 pub fn fmt_time(secs: f64) -> String {
 	let m = (secs / 60.0).round() as u64;
 	if m < 1 {
@@ -92,16 +115,43 @@ pub fn fmt_time(secs: f64) -> String {
 
 pub struct Picker {
 	pub mode: Mode,
+	/// game folder (decompile) or project folder (build)
+	///
+	/// папка игры (разбор) или папка проекта (сборка)
 	pub dir: String,
 	pub items: Vec<Item>,
+	/// start right after Done / Build
+	///
+	/// после «Готово»/«Собрать» сразу запустить
 	pub then_start: bool,
 	pending: Option<Arc<Mutex<Option<Vec<Item>>>>>,
+	/// decompile: textures to .dds (otherwise .png), chosen on the second step if textures are ticked
+	///
+	/// разборка: текстуры в .dds (иначе .png) — выбирается на втором шаге, если отмечены текстуры
 	pub tex_dds: bool,
+	/// decompile: tables to .json (otherwise .xlsx)
+	///
+	/// разборка: таблицы в .json (иначе .xlsx)
 	pub tables_json: bool,
+	/// decompile: whether to put files without text (models, map scenes, sounds) into the project
+	///
+	/// разборка: класть ли файлы без перевода (модели, сцены карт, звуки)
 	pub other_files: bool,
+	/// decompile: a file that can't be decompiled goes into the folder as it is (otherwise it is skipped)
+	///
+	/// разборка: файл не разобрался — в папку как есть (иначе пропустить)
 	pub keep_failed: bool,
+	/// decompile: 0 list, 1 file format, 2 folder structure
+	///
+	/// разборка: 0 — список, 1 — формат файлов, 2 — структура папок
 	page: u8,
+	/// decompile: sort into section folders (the Folder structure step); the window opens with what the project already has
+	///
+	/// разборка: раскладывать по папкам разделов (шаг «Структура папок»); окно открывается с тем, что уже в проекте
 	pub sections: bool,
+	/// project folder, for the preview on the Folder structure step
+	///
+	/// папка проекта — для предпросмотра на шаге «Структура папок»
 	pub proj: String,
 }
 
@@ -160,6 +210,9 @@ fn eng_suffix(s: &str) -> bool {
 	s.split('/').any(|seg| seg.ends_with("_en"))
 }
 
+/// Language of a Sky remake archive by its name ending: _de, _es, _fr, _ko, _sc, _tc.
+///
+/// Язык архива ремейков Sky по окончанию имени: _de, _es, _fr, _ko, _sc, _tc.
 fn other_lang(s: &str) -> Option<&'static str> {
 	let last = s.rsplit('/').next().unwrap_or(s);
 	Some(match last.rsplit('_').next()? {
@@ -269,6 +322,11 @@ fn proj_item(s: kjobs::ProjItem) -> Item {
 }
 
 impl Picker {
+	/// Lines of the Folder structure preview: the ticked archives as in the game or by section;
+	/// folders that already exist in the project are marked "already there".
+	///
+	/// Строки предпросмотра «Структура папок»: отмеченные архивы — как в игре или по разделам;
+	/// папки, которые уже есть в проекте, подписаны «уже есть».
 	fn tree_lines(&self) -> Vec<TreeLine> {
 		let proj = std::path::Path::new(self.proj.trim());
 		let root = proj.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| tr("Проект", "Project").to_string());
@@ -317,6 +375,9 @@ impl Picker {
 		out
 	}
 
+	/// What is ticked for decompiling: (textures, tables).
+	///
+	/// Что отмечено для разборки: (текстуры, таблицы).
 	fn fmt_kinds(&self) -> (bool, bool) {
 		(self.items.iter().any(|i| i.on && i.group == G_TEX), self.items.iter().any(|i| i.on && i.group == G_TEXT))
 	}
@@ -325,12 +386,18 @@ impl Picker {
 		tr("Формат файлов", "File format")
 	}
 
+	/// Opens the window and starts scanning in the background.
+	///
+	/// Открыть окно и запустить сканирование в фоне.
 	pub fn open(mode: Mode, dir: &str, then_start: bool, ctx: &egui::Context) -> Picker {
 		let mut p = Picker { mode, dir: dir.to_string(), items: Vec::new(), then_start, pending: None, tex_dds: false, tables_json: false, other_files: false, keep_failed: true, page: 0, sections: false, proj: String::new() };
 		p.rescan(ctx);
 		p
 	}
 
+	/// Opens the window with a known selection (without scanning).
+	///
+	/// Открыть с уже известным выбором (без сканирования).
 	pub fn with_items(mode: Mode, dir: &str, items: Vec<Item>, then_start: bool) -> Picker {
 		Picker { mode, dir: dir.to_string(), items, then_start, pending: None, tex_dds: false, tables_json: false, other_files: false, keep_failed: true, page: 0, sections: false, proj: String::new() }
 	}
@@ -366,11 +433,17 @@ impl Picker {
 		}
 	}
 
+	/// Scanning finished and there is nothing to show.
+	///
+	/// Сканирование закончилось, а показывать нечего.
 	pub fn empty(&mut self) -> bool {
 		self.poll();
 		!self.scanning() && self.items.is_empty()
 	}
 
+	/// Build: roughly how much will be written: the whole game archives that have changes.
+	///
+	/// Сборка: сколько примерно запишется — архивы игры, где есть изменения (целиком).
 	pub fn out_estimate(&self) -> u64 {
 		let mut seen = std::collections::HashSet::new();
 		self.items.iter().filter(|i| i.on && i.changed > 0 && !i.out_key.is_empty() && seen.insert(i.out_key.clone())).map(|i| i.out_size).sum()
@@ -380,6 +453,9 @@ impl Picker {
 		self.items.iter().filter(|i| i.on).count()
 	}
 
+	/// Keys of the ticked items; None if everything is ticked.
+	///
+	/// Ключи отмеченного; None — отмечено всё.
 	pub fn selected_keys(items: &[Item]) -> Option<Vec<String>> {
 		if items.iter().all(|i| i.on) {
 			None
@@ -694,6 +770,9 @@ impl Picker {
 	}
 }
 
+/// File format card; true if it was clicked.
+///
+/// Карточка выбора формата; true — на неё нажали.
 #[allow(clippy::too_many_arguments)]
 fn fmt_card(ui: &mut egui::Ui, painter: &egui::Painter, p: &Pal, cr: Rect, id: (&str, usize), on: bool, title: &str, lines: &[&str; 2], line0: f32, step: f32) -> bool {
 	let resp = ui.interact(cr, ui.id().with(id), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -710,6 +789,9 @@ fn fmt_card(ui: &mut egui::Ui, painter: &egui::Painter, p: &Pal, cr: Rect, id: (
 	resp.clicked()
 }
 
+/// Checkbox: 0 empty, 1 ticked, 2 partly ticked.
+///
+/// Галочка: 0 — пусто, 1 — отмечено, 2 — частично.
 fn tri_box(ui: &egui::Ui, b: Rect, state: u8) {
 	tick_mark(ui.painter(), b, [0, 2, 1][state.min(2) as usize]);
 }
