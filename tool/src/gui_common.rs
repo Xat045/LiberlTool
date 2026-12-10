@@ -149,6 +149,23 @@ fn paint_arrow_right(pt: &egui::Painter, c: Pos2, col: Color32) {
 	pt.line_segment([c + Vec2::new(1.5, 4.5), c + Vec2::new(6.0, 0.0)], s);
 }
 
+pub fn value_cell(ui: &mut Ui, w: f32, text: egui::RichText) -> Response {
+	ui.add_sized([w, 26.0], egui::Label::new(text))
+}
+
+pub fn plate_text(ui: &Ui, p: &Pal, pos: Pos2, text: &str, font: egui::FontId, color: Color32) {
+	let painter = ui.painter();
+	for (r, a) in [(2.0_f32, 0.22_f32), (1.0, 0.45)] {
+		let halo = p.bg.gamma_multiply(a);
+		let g = painter.layout_no_wrap(text.to_string(), font.clone(), halo);
+		for k in 0..8 {
+			let t = k as f32 * std::f32::consts::FRAC_PI_4;
+			painter.galley(pos + Vec2::new(t.cos(), t.sin()) * r, g.clone(), halo);
+		}
+	}
+	painter.galley(pos, painter.layout_no_wrap(text.to_string(), font, color), color);
+}
+
 /// Cover filling the whole `rect` (the rest is cropped) with opacity `t`.
 ///
 /// Обложка на весь `rect` (лишнее обрезается) с прозрачностью `t`.
@@ -166,7 +183,118 @@ fn picker_image(ui: &Ui, rect: Rect, tex: &egui::TextureHandle, t: f32) {
 	ui.painter().image(tex.id(), rect, uv, Color32::from_rgba_unmultiplied(255, 255, 255, a));
 }
 
-pub use liberl_tool::lang::{UI_EN, tr, ui_en};
+pub fn unique_path(p: PathBuf) -> PathBuf {
+	if !p.exists() {
+		return p;
+	}
+	let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+	(2..).map(|k| p.with_file_name(format!("{name}_{k}"))).find(|q| !q.exists()).unwrap_or(p)
+}
+
+pub use liberl_tool::lang::UI_EN;
+
+pub fn ui_en() -> bool {
+	#[cfg(test)]
+	if let Some(v) = TEST_UI_EN.with(|c| c.get()) {
+		return v;
+	}
+	UI_EN.load(Ordering::Relaxed)
+}
+
+
+
+pub fn set_ui_en(en: bool) {
+	#[cfg(test)]
+	TEST_UI_EN.with(|c| c.set(Some(en)));
+	#[cfg(not(test))]
+	UI_EN.store(en, Ordering::Relaxed);
+}
+
+pub type LangText = std::rc::Rc<dyn Fn() -> String>;
+
+pub fn lang_text(f: impl Fn() -> String + 'static) -> LangText {
+	std::rc::Rc::new(f)
+}
+
+pub fn relive(status: &mut String, live: &mut Option<(String, LangText)>) {
+	let Some((was, f)) = live.as_mut() else { return };
+	if status != was {
+		*live = None;
+		return;
+	}
+	let now = f();
+	if now != *was {
+		*status = now.clone();
+		*was = now;
+	}
+}
+
+pub fn ready_status(s: &str) -> &str {
+	if s == "Готов к работе" || s == "Ready" { tr("Готов к работе", "Ready") } else { s }
+}
+
+pub fn lang_name_now(s: &'static str) -> &'static str {
+	const T: [(&str, &str); 3] = [("Японский", "Japanese"), ("Английский", "English"), ("Русский", "Russian")];
+	T.iter().find(|(r, e)| s == *r || s == *e).map_or(s, |(r, e)| tr(r, e))
+}
+
+pub use liberl_tool::lang::tr;
+
+pub fn trc(ru: &'static str) -> &'static str {
+	if !ui_en() {
+		return ru;
+	}
+	const T: &[(&str, &str)] = &[
+		("Определить по папке игры", "Detect from the game folder"),
+		("Текст для перевода", "Text to translate"),
+		("диалоги, таблицы, интерфейс", "dialogue, tables, interface"),
+		("Моды", "Mods"),
+		("папка mods", "mods folder"),
+		("Текстуры", "Textures"),
+		("картинки .png или .dds", ".png or .dds pictures"),
+		("Озвучка", "Voice"),
+		("голоса персонажей", "character voices"),
+		("Музыка и звуки", "Music and sounds"),
+		("звуковые и визуальные эффекты", "sound and visual effects"),
+		("Модели", "Models"),
+		("персонажи, предметы, окружение", "characters, items, environment"),
+		("Видео", "Video"),
+		("ролики", "movies"),
+		("Остальное", "Other"),
+		("текста для перевода нет", "no text to translate"),
+		("диалоги и таблицы", "dialogue and tables"),
+		("Интерфейс и меню", "Interface and menus"),
+		("меню, экраны, надписи, значки", "menus, screens, captions, icons"),
+		("Мини-игры и записки", "Mini-games and notes"),
+		("мини-игры, рецепты, рыбалка", "mini-games, recipes, fishing"),
+		("Картинки", "Pictures"),
+		("иллюстрации, книги, плакаты", "illustrations, books, posters"),
+		("Портреты", "Portraits"),
+		("лица в диалогах", "faces in dialogue"),
+		("Бой и эффекты", "Battle and effects"),
+		("бой, эффекты", "battle, effects"),
+		("Персонажи и монстры", "Characters and monsters"),
+		("модели и анимации", "models and animations"),
+		("Карты", "Maps"),
+		("локации и их текстуры", "locations and their textures"),
+		("музыка и звуковые эффекты", "music and sound effects"),
+		("Клавиатура", "Keyboard"),
+		("нижняя", "bottom"),
+		("правая", "right"),
+		("левая", "left"),
+		("верхняя", "top"),
+		("левый стик", "left stick"),
+		("правый стик", "right stick"),
+		("крест. ↑", "D-pad ↑"),
+		("крест. ↓", "D-pad ↓"),
+		("крест. ←", "D-pad ←"),
+		("крест. →", "D-pad →"),
+		("крест. ←→", "D-pad ←→"),
+		("крест. ↑↓", "D-pad ↑↓"),
+		("крестовина", "D-pad"),
+	];
+	T.iter().find(|x| x.0 == ru).map(|x| x.1).unwrap_or(ru)
+}
 
 pub struct Settings {
 	map: BTreeMap<String, String>,
@@ -178,7 +306,7 @@ impl Settings {
 	pub fn load(file: &str, title: &'static str) -> Settings {
 		let path = exe_dir().join(file);
 		let mut map = BTreeMap::new();
-		if let Ok(s) = std::fs::read_to_string(&path) {
+		if let Ok(s) = if cfg!(test) { Err(std::io::ErrorKind::NotFound.into()) } else { std::fs::read_to_string(&path) } {
 			for l in s.trim_start_matches('\u{feff}').lines() {
 				if let Some((k, v)) = l.split_once('=') {
 					map.insert(k.trim().to_string(), v.trim().to_string());
@@ -201,12 +329,136 @@ impl Settings {
 		for (k, v) in &self.map {
 			s.push_str(&format!("{k}={v}\r\n"));
 		}
+		#[cfg(test)]
+		TEST_SAVED.with(|t| *t.borrow_mut() = s);
+		#[cfg(not(test))]
 		let _ = std::fs::write(&self.path, s);
 	}
 }
 
 pub fn exe_dir() -> PathBuf {
 	std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default()
+}
+
+pub fn inside(a: &std::path::Path, b: &std::path::Path) -> bool {
+	if a.as_os_str().is_empty() || b.as_os_str().is_empty() {
+		return false;
+	}
+	let norm = |p: &std::path::Path| {
+		let p = std::fs::canonicalize(p).unwrap_or_else(|_| std::path::absolute(p).unwrap_or(p.to_path_buf()));
+		p.to_string_lossy().trim_start_matches(r"\\?\").replace('/', "\\").trim_end_matches('\\').to_lowercase()
+	};
+	let (a, b) = (norm(a), norm(b));
+	a == b || a.starts_with(&format!("{b}\\"))
+}
+
+pub struct DirCheck<'a> {
+	pub game_dir: &'a std::path::Path,
+	pub proj: &'a std::path::Path,
+	pub out: Option<&'a std::path::Path>,
+	pub games: &'a [&'a str],
+	pub game: usize,
+	pub proj_game: Option<usize>,
+	pub word_game: &'a dyn Fn(&str) -> Option<usize>,
+}
+
+pub fn games_in_path(p: &std::path::Path, word_game: &dyn Fn(&str) -> Option<usize>) -> Vec<usize> {
+	let mut out = Vec::new();
+	for c in p.components() {
+		let name = c.as_os_str().to_string_lossy().to_lowercase();
+		let w: Vec<&str> = name.split(|ch: char| !ch.is_alphanumeric()).filter(|x| !x.is_empty()).collect();
+		let mut i = 0;
+		while i < w.len() {
+			let mut step = 1;
+			for n in (1..=3).rev() {
+				if i + n <= w.len()
+					&& let Some(g) = word_game(&w[i..i + n].concat())
+				{
+					if !out.contains(&g) {
+						out.push(g);
+					}
+					step = n;
+					break;
+				}
+			}
+			i += step;
+		}
+	}
+	out
+}
+
+pub fn dirs_forbidden(c: &DirCheck) -> Option<String> {
+	if inside(c.proj, c.game_dir) {
+		return Some(format!(
+			"{}\n{}\n\n{}",
+			tr("Папка для правки — внутри папки игры:", "The editing folder is inside the game folder:"),
+			c.proj.display(),
+			tr("Укажите другую папку: при разборке туда пишутся тысячи файлов.", "Choose another folder: decompiling writes thousands of files there.")
+		));
+	}
+	if let Some(out) = c.out
+		&& (inside(out, c.proj) || inside(c.proj, out))
+	{
+		return Some(format!(
+			"{}\n{}\n{}",
+			tr("Папка для собранного и папка для правки не должны быть одной папкой или лежать одна в другой:", "The build folder and the editing folder must not be the same or inside each other:"),
+			out.display(),
+			c.proj.display()
+		));
+	}
+	None
+}
+
+pub fn dirs_suspicious(c: &DirCheck) -> Option<String> {
+	let name = |i: usize| c.games.get(i).copied().unwrap_or("?");
+	let mut why: Vec<String> = Vec::new();
+	if let Some(pg) = c.proj_game.filter(|&g| g != c.game) {
+		why.push(if ui_en() {
+			format!("The editing folder is a project of {}, but {} is selected:\n{}", name(pg), name(c.game), c.proj.display())
+		} else {
+			lformat!("Папка для правки — проект {}, а выбрана {}:\n{}", "The folder to edit is the {} project, but {} is selected:\n{}", name(pg), name(c.game), c.proj.display())
+		});
+	}
+	let mut dirs = vec![(tr("для правки", "for editing"), c.proj)];
+	if let Some(o) = c.out {
+		dirs.push((tr("для собранного", "for the build"), o));
+	}
+	for (what, d) in dirs {
+		let found = games_in_path(d, c.word_game);
+		if found.contains(&c.game) || why.iter().any(|w| w.ends_with(&d.display().to_string())) {
+			continue;
+		}
+		if let Some(&other) = found.first() {
+			why.push(if ui_en() {
+				format!("The path of the folder {what} is for {}, but {} is selected:\n{}", name(other), name(c.game), d.display())
+			} else {
+				lformat!("В пути папки {what} — {}, а выбрана {}:\n{}", "The path of the folder {what} says {}, but {} is selected:\n{}", name(other), name(c.game), d.display())
+			});
+		}
+	}
+	if let Some(o) = c.out
+		&& let Some(old) = other_version_dir(o)
+	{
+		why.push(if ui_en() {
+			format!("The build folder is inside another version of the program ({old}):\n{}", o.display())
+		} else {
+			lformat!("Папка для собранного — внутри другой версии программы ({old}):\n{}", "The output folder is inside another version of the program ({old}):\n{}", o.display())
+		});
+	}
+	if why.is_empty() { None } else { Some(why.join("\n\n")) }
+}
+
+pub fn other_version_dir(p: &std::path::Path) -> Option<String> {
+	let me = exe_dir().file_name()?.to_string_lossy().to_lowercase();
+	let (base, ver) = me.rsplit_once('_')?;
+	if base.is_empty() || !ver.starts_with(|c: char| c.is_ascii_digit()) {
+		return None;
+	}
+	let pre = format!("{base}_");
+	p.ancestors().filter_map(|a| a.file_name()).map(|n| n.to_string_lossy().to_string()).find(|n| {
+		let l = n.to_lowercase();
+		l.starts_with(&pre) && l != me
+	})
 }
 
 #[derive(Clone, Copy)]
@@ -260,9 +512,9 @@ impl Pal {
 			muted: over(text, bg, 0.6),
 			div: over(text, bg, 0.16),
 			div2: over(text, bg, 0.08),
-			accent: hex(0x5980a6),
-			accent_strong: hex(0x416180),
-			on_accent: hex(0xf2f2f3),
+			accent: hex(0x3b6ea5),
+			accent_strong: hex(0x346191),
+			on_accent: hex(0xffffff),
 			sel: hex(0xd6ebff),
 			hit: hex(0xb5d9fd),
 			dict: hex(0xf9d68c),
@@ -299,32 +551,127 @@ impl Pal {
 		}
 	}
 	pub fn get(dark: bool) -> Pal {
+		#[cfg(test)]
+		let dark = std::env::var("KISEKI_THEME").map_or(dark, |t| t == "dark");
 		if dark { Pal::graphite() } else { Pal::light() }
 	}
 }
 
-/// Common egui visual settings for the palette.
-///
-/// Общие визуальные настройки egui под палитру.
+pub fn scroll_track(p: &Pal) -> Color32 {
+	over(p.text, p.surface, if p.dark { 0.12 } else { 0.14 })
+}
+
+pub fn fit_min_size(ctx: &egui::Context, min: [f32; 2]) {
+	let id = egui::Id::new("fit_min_size");
+	if ctx.data(|d| d.get_temp::<bool>(id)).is_some() {
+		return;
+	}
+	let Some(m) = ctx.input(|i| i.viewport().monitor_size).filter(|m| m.x > 0.0 && m.y > 0.0) else { return };
+	ctx.data_mut(|d| d.insert_temp(id, true));
+	let room = Vec2::new(m.x * 0.94, m.y - 72.0).max(Vec2::new(320.0, 240.0));
+	let want = Vec2::from(min);
+	if want.x <= room.x && want.y <= room.y {
+		return;
+	}
+	ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(want.min(room)));
+	if let Some(r) = ctx.input(|i| i.viewport().inner_rect)
+		&& (r.width() > room.x || r.height() > room.y) {
+		ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(r.size().min(room)));
+		ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(0.0, 0.0)));
+	}
+}
+
+#[derive(Clone, Copy)]
+struct ThemeAnim {
+	dark: bool,
+	from: Pal,
+	shown: Pal,
+	start: f64,
+}
+
+const THEME_ANIM: f64 = 0.26;
+
+fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+	let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+	Color32::from_rgba_unmultiplied(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()), m(a.a(), b.a()))
+}
+
+fn pal_mix(a: &Pal, b: &Pal, t: f32) -> Pal {
+	Pal {
+		dark: b.dark,
+		bg: mix(a.bg, b.bg, t),
+		surface: mix(a.surface, b.surface, t),
+		log: mix(a.log, b.log, t),
+		text: mix(a.text, b.text, t),
+		muted: mix(a.muted, b.muted, t),
+		div: mix(a.div, b.div, t),
+		div2: mix(a.div2, b.div2, t),
+		accent: mix(a.accent, b.accent, t),
+		accent_strong: mix(a.accent_strong, b.accent_strong, t),
+		on_accent: mix(a.on_accent, b.on_accent, t),
+		sel: mix(a.sel, b.sel, t),
+		hit: mix(a.hit, b.hit, t),
+		dict: mix(a.dict, b.dict, t),
+		ok: mix(a.ok, b.ok, t),
+		ok_strong: mix(a.ok_strong, b.ok_strong, t),
+		warn: mix(a.warn, b.warn, t),
+		caution: mix(a.caution, b.caution, t),
+		gold: mix(a.gold, b.gold, t),
+	}
+}
+
+pub fn theme_frame(ctx: &egui::Context, pal: &mut Pal) {
+	let id = egui::Id::new("theme_anim");
+	let now = ctx.input(|i| i.time);
+	let target = Pal::get(pal.dark);
+	let mut st = ctx.data(|d| d.get_temp::<ThemeAnim>(id)).unwrap_or(ThemeAnim { dark: pal.dark, from: target, shown: target, start: f64::NEG_INFINITY });
+	if st.dark != pal.dark {
+		st = ThemeAnim { dark: pal.dark, from: st.shown, shown: st.shown, start: now };
+	}
+	let t = ((now - st.start) / THEME_ANIM).clamp(0.0, 1.0) as f32;
+	let was_running = st.start.is_finite();
+	let e = t * t * (3.0 - 2.0 * t);
+	st.shown = if t >= 1.0 { target } else { pal_mix(&st.from, &target, e) };
+	if t >= 1.0 {
+		st.start = f64::NEG_INFINITY;
+	}
+	*pal = st.shown;
+	ctx.data_mut(|d| d.insert_temp(id, st));
+	if was_running {
+		apply_visuals_now(ctx, pal);
+		if t < 1.0 {
+			ctx.request_repaint();
+		}
+	}
+}
+
 pub fn apply_visuals(ctx: &egui::Context, p: &Pal) {
+	if let Some(st) = ctx.data(|d| d.get_temp::<ThemeAnim>(egui::Id::new("theme_anim"))) {
+		apply_visuals_now(ctx, &st.shown);
+		return;
+	}
+	apply_visuals_now(ctx, p);
+}
+
+fn apply_visuals_now(ctx: &egui::Context, p: &Pal) {
 	let mut v = if p.dark { egui::Visuals::dark() } else { egui::Visuals::light() };
 	v.override_text_color = Some(p.text);
 	v.panel_fill = p.bg;
 	v.window_fill = p.bg;
-	v.extreme_bg_color = p.surface;
+	v.extreme_bg_color = scroll_track(p);
 	v.faint_bg_color = p.div2;
-	v.window_stroke = Stroke::new(1.0, p.div);
+	v.window_stroke = Stroke::new(1.0_f32, p.div);
 	v.window_corner_radius = CornerRadius::same(10);
 	v.menu_corner_radius = CornerRadius::same(10);
 	v.selection.bg_fill = p.hit;
-	v.selection.stroke = Stroke::new(1.0, p.text);
+	v.selection.stroke = Stroke::new(1.0_f32, p.text);
 	v.hyperlink_color = p.accent;
-	v.text_cursor.stroke = Stroke::new(1.5, p.text);
+	v.text_cursor.stroke = Stroke::new(1.5_f32, p.text);
 	for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
 		w.corner_radius = CornerRadius::same(7);
-		w.fg_stroke = Stroke::new(1.0, p.text);
+		w.fg_stroke = Stroke::new(1.0_f32, p.text);
 	}
-	v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.div);
+	v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.div);
 	v.widgets.noninteractive.bg_fill = p.bg;
 	v.widgets.inactive.bg_fill = p.accent;
 	v.widgets.inactive.weak_bg_fill = p.surface;
@@ -334,10 +681,10 @@ pub fn apply_visuals(ctx: &egui::Context, p: &Pal) {
 	v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, p.div);
 	v.widgets.active.bg_fill = p.accent_strong;
 	v.widgets.active.weak_bg_fill = p.sel;
-	v.widgets.active.bg_stroke = Stroke::new(1.0, p.accent);
+	v.widgets.active.bg_stroke = Stroke::new(1.0_f32, p.accent);
 	v.widgets.open.bg_fill = p.surface;
 	v.widgets.open.weak_bg_fill = p.surface;
-	v.widgets.open.bg_stroke = Stroke::new(1.0, p.accent);
+	v.widgets.open.bg_stroke = Stroke::new(1.0_f32, p.accent);
 	v.popup_shadow = egui::epaint::Shadow { offset: [0, 12], blur: 32, spread: 0, color: Color32::from_black_alpha(if p.dark { 90 } else { 56 }) };
 	v.window_shadow = v.popup_shadow;
 	ctx.set_visuals(v);
@@ -392,7 +739,7 @@ pub fn setup_fonts(ctx: &egui::Context) {
 				if key == "cjk" {
 					d.tweak.y_offset_factor = 0.21;
 				}
-				if key == "num" {
+				if key == "num" || key == "num_semi" {
 					d.tweak.y_offset_factor = NUM_Y;
 				}
 				fd.font_data.insert(key.to_string(), std::sync::Arc::new(d));
@@ -406,6 +753,7 @@ pub fn setup_fonts(ctx: &egui::Context) {
 	let body = add("body", read(&["segoeui.ttf", &lin("liberation/LiberationSans-Regular.ttf"), &zlin("liberation/LiberationSans-Regular.ttf"), &lin("dejavu/DejaVuSans.ttf")]));
 	let semi = add("semi", read(&["seguisb.ttf", "segoeuib.ttf", &lin("liberation/LiberationSans-Bold.ttf"), &zlin("liberation/LiberationSans-Bold.ttf"), &lin("dejavu/DejaVuSans-Bold.ttf")]));
 	let num = add("num", read(&["segoeui.ttf", &lin("liberation/LiberationSans-Regular.ttf"), &zlin("liberation/LiberationSans-Regular.ttf"), &lin("dejavu/DejaVuSans.ttf")]));
+	let num_semi = add("num_semi", read(&["seguisb.ttf", "segoeuib.ttf", &lin("liberation/LiberationSans-Bold.ttf"), &zlin("liberation/LiberationSans-Bold.ttf"), &lin("dejavu/DejaVuSans-Bold.ttf")]));
 	let mono = add("mono", read(&["consola.ttf", &lin("dejavu/DejaVuSansMono.ttf"), &zlin("dejavu/DejaVuSansMono.ttf")]));
 	let sym = add("sym", read(&["seguisym.ttf", &lin("dejavu/DejaVuSans.ttf"), &zlin("dejavu/DejaVuSans.ttf")]));
 	let cjk = add("cjk", read(&["YuGothR.ttc", "meiryo.ttc", "msgothic.ttc", "/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf", r"Z:\usr\share\fonts\opentype\ipafont-gothic\ipag.ttf"]));
@@ -445,22 +793,20 @@ pub fn setup_fonts(ctx: &egui::Context) {
 		num_fam.push("num".to_string());
 	}
 	num_fam.extend(fd.families.get(&FontFamily::Proportional).cloned().unwrap_or_default());
+	let mut num_semi_fam = Vec::new();
+	if num_semi {
+		num_semi_fam.push("num_semi".to_string());
+	}
+	num_semi_fam.extend(num_fam.iter().cloned());
 	fd.families.insert(FontFamily::Name("num".into()), num_fam);
+	fd.families.insert(FontFamily::Name("num_semi".into()), num_semi_fam);
 	ctx.set_fonts(fd);
 }
 
-/// Pointing-hand cursor over number fields (egui's DragValue would show a left-right cursor). Call once at start.
-///
-/// Над полем числа — курсор «палец» (у DragValue egui ставит «влево-вправо»). Вызвать один раз при запуске.
-pub fn number_cursor(ctx: &egui::Context) {
-	ctx.on_end_pass("number_cursor", std::sync::Arc::new(|ctx: &egui::Context| {
-		ctx.output_mut(|o| {
-			if o.cursor_icon == egui::CursorIcon::ResizeHorizontal {
-				o.cursor_icon = egui::CursorIcon::PointingHand;
-			}
-		});
-	}));
-}
+
+
+
+
 
 /// vertical shift of the "num" font glyphs (fraction of the size; minus is up)
 ///
@@ -475,6 +821,9 @@ pub fn f_body(size: f32) -> FontId {
 /// шрифт «num» — знаки по центру поля (поля чисел, названия в ячейках предметов)
 pub fn f_num(size: f32) -> FontId {
 	FontId::new(size, FontFamily::Name("num".into()))
+}
+pub fn f_num_semi(size: f32) -> FontId {
+	FontId::new(size, FontFamily::Name("num_semi".into()))
 }
 pub fn f_semi(size: f32) -> FontId {
 	FontId::new(size, FontFamily::Name("semi".into()))
@@ -550,10 +899,7 @@ fn icon_texture(ctx: &egui::Context, name: &str, px: u32) -> egui::TextureHandle
 		return t;
 	}
 	let bytes: &[u8] = match icon(name) {
-		egui::ImageSource::Bytes { bytes, .. } => match bytes {
-			egui::load::Bytes::Static(b) => b,
-			_ => &[],
-		},
+		egui::ImageSource::Bytes { bytes: egui::load::Bytes::Static(b), .. } => b,
 		_ => &[],
 	};
 	let img = egui_extras::image::load_svg_bytes_with_size(bytes, Some(egui::load::SizeHint::Size(px, px))).unwrap_or_else(|_| egui::ColorImage::new([1, 1], Color32::TRANSPARENT));
@@ -587,7 +933,7 @@ pub fn paint_text_clipped(ui: &Ui, rect: Rect, text: &str, font: FontId, color: 
 /// Поле пути без кнопки (кнопка «Обзор» — отдельно рядом). Возвращает true, если текст изменился.
 pub fn path_input(ui: &mut Ui, p: &Pal, id: &str, value: &mut String, size: Vec2, hint: &str, enabled: bool) -> bool {
 	let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-	ui.painter().rect(rect, 8, p.surface, Stroke::new(1.0, p.div), StrokeKind::Inside);
+	ui.painter().rect(rect, 8, p.surface, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
 	let trect = rect.shrink2(Vec2::new(12.0, 0.0));
 	let mut child = ui.new_child(egui::UiBuilder::new().max_rect(trect).layout(egui::Layout::left_to_right(egui::Align::Center)));
 	let te = egui::TextEdit::singleline(value)
@@ -831,7 +1177,7 @@ pub fn ach_head(ui: &mut Ui, p: &Pal, open: bool, title: &str, count: usize) -> 
 	let hit = section_head(&mut c, p, open, title, count).clicked();
 	if open {
 		let rew = REWARD_W.min((r.width() - 28.0) * 0.4);
-		ui.painter().text(Pos2::new(r.max.x - 14.0 - rew / 2.0, r.center().y), Align2::CENTER_CENTER, "Reward", f_semi(15.0), p.text);
+		ui.painter().text(Pos2::new(r.max.x - 14.0 - rew / 2.0, r.center().y), Align2::CENTER_CENTER, tr("Награда", "Reward"), f_semi(15.0), p.text);
 	}
 	resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() || hit
 }
@@ -859,6 +1205,7 @@ pub struct AchRow<'a> {
 	///
 	/// значки квадрата игры (пустой, с галкой); None — рисованный
 	pub check: Option<(Cell, Cell)>,
+	pub reward_tip: Option<&'a dyn Fn(&mut Ui, usize)>,
 }
 
 #[derive(Default)]
@@ -904,7 +1251,7 @@ pub fn ach_row(ui: &mut Ui, p: &Pal, a: &AchRow) -> AchAct {
 		pt.rect_filled(Rect::from_min_size(track.min, Vec2::new(track.width() * frac, track.height())), 2, p.accent);
 		pt.text(Pos2::new(zone.max.x + 16.0, zone.center().y), Align2::LEFT_CENTER, format!("{c} / {goal}"), f_body(14.0), p.muted);
 		if a.slider {
-			let resp = ui.interact(zone, a.id.with("bar"), Sense::click_and_drag());
+			let resp = ui.interact(zone, a.id.with("bar"), Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
 			ui.painter().circle_filled(Pos2::new(track.min.x + track.width() * frac, track.center().y), if resp.hovered() || resp.dragged() { 7.0 } else { 5.5 }, p.text);
 			if (resp.dragged() || resp.clicked())
 				&& let Some(pos) = resp.interact_pointer_pos()
@@ -912,7 +1259,6 @@ pub fn ach_row(ui: &mut Ui, p: &Pal, a: &AchRow) -> AchAct {
 				let v = (((pos.x - track.min.x) / track.width()).clamp(0.0, 1.0) * goal as f32).round() as u32;
 				act.counter = (v != c.min(goal)).then_some(v);
 			}
-			resp.on_hover_text(tr("тяните: счётчик условия; до цели — достижение выполнено", "drag: condition counter; at the goal the achievement is completed"));
 		}
 	}
 	let pt = ui.painter();
@@ -925,8 +1271,17 @@ pub fn ach_row(ui: &mut Ui, p: &Pal, a: &AchRow) -> AchAct {
 			pt.image(*t, Rect::from_min_size(Pos2::new(x0, yy - 14.0), Vec2::splat(28.0)), *uv, Color32::WHITE);
 		}
 		let nw = n.size().x;
-		pt.galley(Pos2::new(x0 + 36.0, yy - n.size().y / 2.0), n, p.text);
+		let nh = n.size().y;
+		pt.galley(Pos2::new(x0 + 36.0, yy - nh / 2.0), n, p.text);
 		pt.galley(Pos2::new(x0 + 36.0 + nw + 14.0, yy - k.size().y / 2.0), k, p.text);
+		if let Some(f) = a.reward_tip {
+			let rr = Rect::from_min_size(Pos2::new(x0, yy - 15.0), Vec2::new(36.0 + nw, 30.0));
+			let resp = ui.interact(rr, a.id.with(("reward", j)), Sense::click());
+			if resp.hovered() {
+				ui.painter().line_segment([Pos2::new(x0 + 36.0, yy + nh / 2.0), Pos2::new(x0 + 36.0 + nw, yy + nh / 2.0)], Stroke::new(1.0_f32, p.text.gamma_multiply(0.5)));
+			}
+			click_tip(ui, &resp, (a.id, "reward", j), |ui| f(ui, j));
+		}
 	}
 	act
 }
@@ -1175,6 +1530,19 @@ pub fn tick_box(pt: &egui::Painter, b: Rect, state: u8, edge: Option<Color32>, c
 /// Граница строки списка — одна на все редакторы.
 pub fn row_border(pt: &egui::Painter, p: &Pal, r: Rect) {
 	pt.rect_stroke(r, 5, Stroke::new(1.5_f32, p.div), StrokeKind::Inside);
+}
+
+pub fn folder_row(ui: &mut Ui, p: &Pal, open: bool, title: &str, done: usize, n: usize) -> Response {
+	let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+	ui.painter().rect_filled(r, 5, if resp.hovered() { p.div2 } else { p.surface });
+	row_border(ui.painter(), p, r);
+	let known = done > 0;
+	let tc = if known { p.text } else { p.muted };
+	ui.painter().text(Pos2::new(r.min.x + 10.0, r.center().y), Align2::LEFT_CENTER, if open { "▾" } else { "▸" }, f_body(13.0), tc);
+	paint_icon(ui, "folder", Rect::from_center_size(Pos2::new(r.min.x + 32.0, r.center().y), Vec2::splat(15.0)), if known { p.gold } else { p.muted });
+	paint_text_clipped(ui, Rect::from_min_max(Pos2::new(r.min.x + 46.0, r.min.y), Pos2::new(r.max.x - 52.0, r.max.y)), title, f_semi(13.5), tc, Align2::LEFT_CENTER);
+	ui.painter().text(Pos2::new(r.max.x - 10.0, r.center().y), Align2::RIGHT_CENTER, format!("{done}/{n}"), f_body(12.0), if done == n { p.ok_strong } else { p.muted });
+	resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// List row: highlight for the selected row and the one under the cursor, border.
@@ -1455,7 +1823,7 @@ pub fn slot_search(ui: &mut Ui, p: &Pal, id: &str, q: &mut String, found: usize,
 	}
 	let (info, _) = ui.allocate_exact_size(Vec2::new(w, if q.is_empty() { 2.0 } else { 22.0 }), Sense::hover());
 	if !q.is_empty() {
-		ui.painter().text(Pos2::new(info.min.x + 6.0, info.center().y), Align2::LEFT_CENTER, lformat!("найдено {found} из {total}", "found {found} of {total}"), f_body(11.5), p.muted);
+		ui.painter().text(Pos2::new(info.min.x + 6.0, info.center().y), Align2::LEFT_CENTER, if ui_en() { format!("found {found} of {total}") } else { lformat!("найдено {found} из {total}", "found {found} of {total}") }, f_body(11.5), p.muted);
 	}
 	changed
 }
@@ -1497,16 +1865,17 @@ pub fn path_field(ui: &mut Ui, p: &Pal, id: &str, value: &mut String, height: f3
 	let (rect, _) = ui.allocate_exact_size(Vec2::new(w, height), Sense::hover());
 	let r = 8u8;
 	let stroke = if highlight { p.accent } else { p.div };
-	ui.painter().rect(rect, r, p.surface, Stroke::new(1.0, stroke), StrokeKind::Inside);
+	ui.painter().rect(rect, r, p.surface, Stroke::new(1.0_f32, stroke), StrokeKind::Inside);
 	let font = f_body(13.0);
 	let tw = ui.fonts(|f| f.layout_no_wrap(button.to_string(), font.clone(), p.text).size().x);
 	let bw = tw + 26.0 + 20.0;
 	let brect = Rect::from_min_max(Pos2::new(rect.max.x - bw, rect.min.y), rect.max);
 	let bresp = ui.interact(brect, ui.id().with(id).with("btn"), if enabled { Sense::click() } else { Sense::hover() });
+	bresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, button));
 	if bresp.hovered() && enabled {
 		ui.painter().rect_filled(brect.shrink(1.0), CornerRadius { nw: 0, sw: 0, ne: r - 1, se: r - 1 }, p.div2);
 	}
-	ui.painter().line_segment([Pos2::new(brect.min.x, rect.min.y + 1.0), Pos2::new(brect.min.x, rect.max.y - 1.0)], Stroke::new(1.0, p.div));
+	ui.painter().line_segment([Pos2::new(brect.min.x, rect.min.y + 1.0), Pos2::new(brect.min.x, rect.max.y - 1.0)], Stroke::new(1.0_f32, p.div));
 	let bc = if enabled { p.text } else { p.muted };
 	let bx = brect.min.x + 13.0;
 	paint_icon(ui, "folder-open", Rect::from_center_size(Pos2::new(bx + 7.0, brect.center().y), Vec2::splat(14.0)), bc);
@@ -1604,7 +1973,7 @@ pub fn segmented(ui: &mut Ui, p: &Pal, id: &str, items: &[&str], sel: &mut usize
 	let total = width.unwrap_or_else(|| widths.iter().sum());
 	let equal = width.is_some();
 	let (rect, _) = ui.allocate_exact_size(Vec2::new(total, height), Sense::hover());
-	ui.painter().rect(rect, radius, Color32::TRANSPARENT, Stroke::new(1.0, p.div), StrokeKind::Inside);
+	ui.painter().rect(rect, radius, Color32::TRANSPARENT, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
 	let mut x = rect.min.x;
 	let mut changed = false;
 	let n = items.len();
@@ -1612,6 +1981,7 @@ pub fn segmented(ui: &mut Ui, p: &Pal, id: &str, items: &[&str], sel: &mut usize
 		let w = if equal { total / n as f32 } else { widths[i] };
 		let r = Rect::from_min_size(Pos2::new(x, rect.min.y), Vec2::new(w, height));
 		let mut resp = ui.interact(r, ui.id().with(id).with(i), Sense::click());
+		resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, *sel == i, *t));
 		if let Some(tip) = tips.get(i) {
 			resp = resp.on_hover_text(*tip);
 		}
@@ -1627,7 +1997,7 @@ pub fn segmented(ui: &mut Ui, p: &Pal, id: &str, items: &[&str], sel: &mut usize
 			ui.painter().rect_filled(r.shrink(1.0), cr, p.div2);
 		}
 		if i > 0 && *sel != i && *sel != i - 1 {
-			ui.painter().line_segment([Pos2::new(x, rect.min.y + 1.0), Pos2::new(x, rect.max.y - 1.0)], Stroke::new(1.0, p.div));
+			ui.painter().line_segment([Pos2::new(x, rect.min.y + 1.0), Pos2::new(x, rect.max.y - 1.0)], Stroke::new(1.0_f32, p.div));
 		}
 		ui.painter().text(r.center(), Align2::CENTER_CENTER, *t, font.clone(), if *sel == i { p.on_accent } else { p.text });
 		if resp.clicked() && *sel != i {
@@ -1664,10 +2034,11 @@ pub fn small_button(ui: &mut Ui, p: &Pal, text: &str, icon_name: Option<&str>, h
 	let tw = ui.fonts(|f| f.layout_no_wrap(text.to_string(), font.clone(), color).size().x);
 	let iw = if icon_name.is_some() { 16.0 + 6.0 } else { 0.0 };
 	let (rect, resp) = ui.allocate_exact_size(Vec2::new(tw + iw + 24.0, h), if enabled { Sense::click() } else { Sense::hover() });
+	resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, text));
 	let fill = if resp.hovered() && enabled { p.div2 } else { Color32::TRANSPARENT };
 	let alpha = if enabled { 1.0 } else { 0.4 };
 	let c = color.gamma_multiply(alpha);
-	ui.painter().rect(rect, 7, fill, Stroke::new(1.0, p.div.gamma_multiply(alpha)), StrokeKind::Inside);
+	ui.painter().rect(rect, 7, fill, Stroke::new(1.0_f32, p.div.gamma_multiply(alpha)), StrokeKind::Inside);
 	let mut x = rect.min.x + 12.0;
 	if let Some(n) = icon_name {
 		paint_icon(ui, n, Rect::from_center_size(Pos2::new(x + 8.0, rect.center().y), Vec2::splat(16.0)), c);
@@ -1684,13 +2055,14 @@ pub fn page_tabs(ui: &Ui, p: &Pal, x0: f32, x1: f32, y: f32, labels: &[&str], se
 	let h = 34.0;
 	let mut x = x0;
 	let mut changed = false;
-	ui.painter().line_segment([Pos2::new(x0, y + h), Pos2::new(x1, y + h)], Stroke::new(1.0, p.div));
+	ui.painter().line_segment([Pos2::new(x0, y + h), Pos2::new(x1, y + h)], Stroke::new(1.0_f32, p.div));
 	for (i, t) in labels.iter().enumerate() {
 		let on = *sel == i;
 		let font = if on { f_semi(14.5) } else { f_body(14.5) };
 		let tw = ui.fonts(|f| f.layout_no_wrap(t.to_string(), font.clone(), p.text).size().x) + 32.0;
 		let r = Rect::from_min_size(Pos2::new(x, y), Vec2::new(tw, h));
 		let resp = ui.interact(r, ui.id().with(("page", i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+		resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, *sel == i, *t));
 		if resp.hovered() && !on {
 			ui.painter().rect_filled(r.shrink2(Vec2::new(0.0, 3.0)), 6, p.div2);
 		}
@@ -1710,15 +2082,17 @@ pub fn page_tabs(ui: &Ui, p: &Pal, x0: f32, x1: f32, y: f32, labels: &[&str], se
 /// Large action button: icon, title, caption; a progress bar at the bottom while working. Returns true if clicked.
 ///
 /// Большая кнопка действия: значок, заголовок, подпись; во время работы снизу полоска прогресса. true — нажали.
+#[allow(clippy::too_many_arguments)]
 pub fn action_button(ui: &Ui, p: &Pal, rect: Rect, id: &str, icon: &str, title: &str, subtitle: &str, busy: bool, running: bool, prog: Option<f32>) -> bool {
 	let resp = ui.interact(rect, ui.id().with(("main", id)), if busy { Sense::hover() } else { Sense::click() });
+	resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, !busy, title));
 	let painter = ui.painter().with_clip_rect(rect.expand(1.0));
 	painter.rect_filled(rect, 12, if resp.hovered() && !busy { p.accent_strong } else { p.accent });
 	let ix = rect.min.x + 20.0;
 	paint_icon(ui, icon, Rect::from_min_size(Pos2::new(ix, rect.center().y - 13.0), Vec2::splat(26.0)), p.on_accent);
 	let tx = ix + 26.0 + 14.0;
 	painter.text(Pos2::new(tx, rect.center().y - 10.0), Align2::LEFT_CENTER, title, f_semi(21.0), p.on_accent);
-	painter.text(Pos2::new(tx, rect.center().y + 13.0), Align2::LEFT_CENTER, subtitle, f_body(13.0), p.on_accent.gamma_multiply(0.85));
+	painter.text(Pos2::new(tx, rect.center().y + 13.0), Align2::LEFT_CENTER, subtitle, f_body(13.0), p.on_accent);
 	if running
 		&& let Some(pr) = prog {
 			let br = Rect::from_min_size(Pos2::new(rect.min.x, rect.max.y - 4.0), Vec2::new(rect.width() * pr.clamp(0.0, 1.0), 4.0));
@@ -1741,8 +2115,10 @@ pub fn small_button_width(ui: &Ui, text: &str, icon: bool) -> f32 {
 /// Primary button (accent fill) with an icon left of the label (the icon and label are centered together).
 ///
 /// Основная кнопка (заливка акцентом) со значком слева от подписи (значок и подпись — по центру вместе).
+#[allow(clippy::too_many_arguments)]
 pub fn primary_button_icon(ui: &mut Ui, p: &Pal, text: &str, icon_name: Option<&str>, size: Vec2, radius: u8, font: FontId, enabled: bool) -> Response {
 	let (rect, resp) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
+	resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, text));
 	let fill = if !enabled { p.accent.gamma_multiply(0.55) } else if resp.hovered() { p.accent_strong } else { p.accent };
 	ui.painter().rect_filled(rect, radius, fill);
 	let is = (font.size + 1.0).round();
@@ -1773,6 +2149,8 @@ pub fn checkbox(ui: &mut Ui, p: &Pal, value: &mut bool, text: &str, size: f32, f
 		*value = !*value;
 		resp.mark_changed();
 	}
+	let v = *value;
+	resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, v, text));
 	resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -1784,25 +2162,52 @@ pub fn theme_button(ui: &mut Ui, p: &Pal, h: f32) -> Response {
 	small_button(ui, p, t, Some(i), h, true, p.text)
 }
 
+pub fn lang_button(ui: &mut Ui, p: &Pal, h: f32) -> bool {
+	let clicked = small_button(ui, p, if ui_en() { "RU" } else { "EN" }, Some("languages"), h, true, p.text).on_hover_text(tr("Switch to English", "Переключить на русский")).clicked();
+	if clicked {
+		set_ui_en(!ui_en());
+	}
+	clicked
+}
+
+pub fn window_title(ctx: &egui::Context, ru: &str, en: &str) {
+	let want = if ui_en() { en } else { ru };
+	let id = egui::Id::new("window_title_shown");
+	if ctx.data(|d| d.get_temp::<String>(id)).as_deref() != Some(want) {
+		ctx.data_mut(|d| d.insert_temp(id, want.to_string()));
+		ctx.send_viewport_cmd(egui::ViewportCommand::Title(want.to_string()));
+	}
+}
+
+pub fn load_ui_lang(lang: Option<&str>) {
+	set_ui_en(lang != Some("ru"));
+}
+
+pub fn ui_lang() -> &'static str {
+	if ui_en() { "en" } else { "ru" }
+}
+
 /// Drop-down list in the theme's style.
 ///
 /// Выпадающий список в оформлении темы.
+#[allow(clippy::too_many_arguments)]
 pub fn combo(ui: &mut Ui, p: &Pal, id: &str, items: &[String], sel: &mut usize, width: f32, height: f32, radius: u8, font: FontId) -> bool {
 	let mut changed = false;
 	let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
 	let popup_id = ui.id().with(id).with("popup");
 	let open = ui.memory(|m| m.is_popup_open(popup_id));
-	ui.painter().rect(rect, radius, p.surface, Stroke::new(1.0, if open { p.accent } else { p.div }), StrokeKind::Inside);
+	ui.painter().rect(rect, radius, p.surface, Stroke::new(1.0_f32, if open { p.accent } else { p.div }), StrokeKind::Inside);
 	let label = items.get(*sel).cloned().unwrap_or_default();
 	paint_text_clipped(ui, Rect::from_min_max(Pos2::new(rect.min.x + 12.0, rect.min.y), Pos2::new(rect.max.x - 28.0, rect.max.y)), &label, font.clone(), p.text, Align2::LEFT_CENTER);
 	let c = Pos2::new(rect.max.x - 15.0, rect.center().y);
-	ui.painter().add(egui::Shape::line(vec![Pos2::new(c.x - 4.0, c.y - 2.0), Pos2::new(c.x, c.y + 2.0), Pos2::new(c.x + 4.0, c.y - 2.0)], Stroke::new(1.5, p.text)));
+	ui.painter().add(egui::Shape::line(vec![Pos2::new(c.x - 4.0, c.y - 2.0), Pos2::new(c.x, c.y + 2.0), Pos2::new(c.x + 4.0, c.y - 2.0)], Stroke::new(1.5_f32, p.text)));
 	if resp.clicked() {
 		ui.memory_mut(|m| m.toggle_popup(popup_id));
 	}
 	let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+	let widest = ui.fonts(|f| items.iter().map(|t| f.layout_no_wrap(t.clone(), font.clone(), p.text).size().x).fold(0.0, f32::max));
 	egui::popup::popup_below_widget(ui, popup_id, &resp, egui::PopupCloseBehavior::CloseOnClick, |ui| {
-		ui.set_min_width(width - 12.0);
+		ui.set_min_width((width - 12.0).max(widest + 24.0));
 		egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
 			for (i, t) in items.iter().enumerate() {
 				let tw = ui.available_width();
@@ -1885,9 +2290,10 @@ pub fn file_picker(ui: &mut Ui, p: &Pal, id: &str, files: &[(String, usize)], se
 		let pw = width.max(480.0) - 12.0;
 		ui.set_width(pw);
 		let mut q: String = ui.data(|d| d.get_temp(filter_id)).unwrap_or_default();
-		let te = ui.add(egui::TextEdit::singleline(&mut q).hint_text(egui::RichText::new(tr("фильтр: начните печатать имя", "filter: start typing a name")).color(p.muted)).desired_width(pw));
-		if !te.has_focus() && q.is_empty() {
-			te.request_focus();
+		search_box(ui, p, "file_filter", &mut q, tr("фильтр: начните печатать имя", "filter: start typing a name"), pw, 30.0, p.surface);
+		let te_id = ui.id().with("file_filter");
+		if !ui.memory(|m| m.has_focus(te_id)) && q.is_empty() {
+			ui.memory_mut(|m| m.request_focus(te_id));
 		}
 		ui.data_mut(|d| d.insert_temp(filter_id, q.clone()));
 		let ql = q.trim().to_lowercase();
@@ -1945,6 +2351,7 @@ pub enum Dialog<A: Clone> {
 	None,
 	Info(String),
 	Ask(String, A),
+	Check(String, String, String, bool),
 }
 
 /// Shows a dialog over the window. Returns the action if the user answered Yes.
@@ -1953,8 +2360,12 @@ pub enum Dialog<A: Clone> {
 pub fn show_dialog<A: Clone>(ctx: &egui::Context, p: &Pal, title: &str, d: &mut Dialog<A>) -> Option<A> {
 	let (text, ask) = match d {
 		Dialog::None => return None,
-		Dialog::Info(t) => (t.clone(), None),
+		Dialog::Info(t) | Dialog::Check(t, ..) => (t.clone(), None),
 		Dialog::Ask(t, a) => (t.clone(), Some(a.clone())),
+	};
+	let mut check = match d {
+		Dialog::Check(_, label, note, on) => Some((label.clone(), note.clone(), *on)),
+		_ => None,
 	};
 	let mut result = None;
 	let mut close = false;
@@ -1967,7 +2378,7 @@ pub fn show_dialog<A: Clone>(ctx: &egui::Context, p: &Pal, title: &str, d: &mut 
 	egui::Area::new(egui::Id::new("dlg_box")).order(egui::Order::Foreground).anchor(Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
 		egui::Frame::new()
 			.fill(p.bg)
-			.stroke(Stroke::new(1.0, p.div))
+			.stroke(Stroke::new(1.0_f32, p.div))
 			.corner_radius(12)
 			.inner_margin(egui::Margin::same(20))
 			.shadow(egui::epaint::Shadow { offset: [0, 12], blur: 32, spread: 0, color: Color32::from_black_alpha(64) })
@@ -1976,6 +2387,12 @@ pub fn show_dialog<A: Clone>(ctx: &egui::Context, p: &Pal, title: &str, d: &mut 
 				ui.label(egui::RichText::new(title).font(f_semi(18.0)).color(p.text));
 				ui.add_space(8.0);
 				ui.label(egui::RichText::new(&text).font(f_body(14.0)).color(p.text));
+				if let Some((label, note, on)) = check.as_mut() {
+					ui.add_space(12.0);
+					checkbox(ui, p, on, label, 18.0, f_semi(14.0));
+					ui.add_space(4.0);
+					ui.label(egui::RichText::new(note.as_str()).font(f_body(13.0)).color(p.muted));
+				}
 				ui.add_space(16.0);
 				ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
 					if ask.is_some() {
@@ -1997,6 +2414,9 @@ pub fn show_dialog<A: Clone>(ctx: &egui::Context, p: &Pal, title: &str, d: &mut 
 	}
 	if ask.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
 		close = true;
+	}
+	if let (Some((_, _, v)), Dialog::Check(_, _, _, on)) = (check, &mut *d) {
+		*on = v;
 	}
 	if close {
 		*d = Dialog::None;
@@ -2200,12 +2620,15 @@ pub fn pick_files(start: &str, title: &str, filter_name: &str, exts: &[&str], mu
 	}
 }
 
-/// Opens a file at line `line` (from 1): text files (.json, .yaml, .txt) in Notepad++ if it is installed, otherwise
-/// (and for .xlsx) in the default program. Game files are not opened. Ok holds what was used to open it.
-///
-/// Открыть файл на строке `line` (с 1): текстовые (.json, .yaml, .txt) — в Notepad++, если он установлен,
-/// иначе и для остальных (.xlsx) — программой по умолчанию. Файлы игры (.bin, ._dt) не открываются.
-/// Ok — чем открыто.
+pub fn name_line(path: &std::path::Path, name: &str) -> Option<usize> {
+	let src = std::fs::read_to_string(path).ok()?;
+	let q = serde_json::to_string(name).ok()?;
+	let q_inner = format!("\\{}\\\"", &q[..q.len() - 1]);
+	let hits: Vec<(usize, &str)> = src.lines().enumerate().filter(|(_, l)| l.contains(&q) || l.contains(&q_inner)).collect();
+	let set = |l: &str| ["name", "CharSetName", "display_name"].iter().any(|w| l.contains(w));
+	hits.iter().find(|(_, l)| set(l)).or(hits.first()).map(|(n, _)| n + 1)
+}
+
 pub fn open_at_line(path: &std::path::Path, line: usize) -> Result<String, String> {
 	if path.as_os_str().is_empty() || !path.is_file() {
 		return Err(lformat!("Файл не найден: {}", "File not found: {}", path.display()));
@@ -2408,7 +2831,7 @@ pub struct TreeLine {
 /// Предпросмотр папки проекта (шаг «Структура папок»): папки со значками и отступами; что не влезло — «… и ещё N».
 pub fn paint_tree(ui: &Ui, p: &Pal, r: Rect, lines: &[TreeLine]) {
 	let painter = ui.painter();
-	painter.rect(r, 10, Color32::TRANSPARENT, Stroke::new(1.0, p.div), StrokeKind::Inside);
+	painter.rect(r, 10, Color32::TRANSPARENT, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
 	let lh = 22.0;
 	let fit = (((r.height() - 16.0) / lh).floor() as usize).max(1);
 	let show = if lines.len() > fit { fit - 1 } else { lines.len() };
@@ -2429,6 +2852,13 @@ pub fn paint_tree(ui: &Ui, p: &Pal, r: Rect, lines: &[TreeLine]) {
 	}
 }
 
+
+
+
+
+
+
+
 /// Right-click menu of a text field: Cut / Copy / Paste / Select all.
 /// `text` is the field content; a read-only field (`edit` = false) has only Copy and Select all.
 /// Returns true if the text changed (paste or cut).
@@ -2437,6 +2867,21 @@ pub fn paint_tree(ui: &Ui, p: &Pal, r: Rect, lines: &[TreeLine]) {
 /// `text` — содержимое поля; у поля только для чтения (`edit` = false) — «Копировать» и «Выделить всё».
 /// Возвращает true, если текст изменился (вставка или вырезание).
 pub fn text_menu(resp: &Response, id: egui::Id, text: &mut String, edit: bool) -> bool {
+	{
+		let ctx = &resp.ctx;
+		let keep = id.with("rmb_keep");
+		if let Some(mut st) = egui::TextEdit::load_state(ctx, id) {
+			if ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary)) && resp.hovered() {
+				if let Some(r) = ctx.data(|d| d.get_temp::<Option<egui::text::CCursorRange>>(keep)).flatten() {
+					st.cursor.set_char_range(Some(r));
+					st.store(ctx, id);
+				}
+			} else {
+				let r = st.cursor.char_range();
+				ctx.data_mut(|d| d.insert_temp(keep, r));
+			}
+		}
+	}
 	let mut out: Option<(String, usize)> = None;
 	let cur: &str = text;
 	resp.context_menu(|ui| {
@@ -2484,4 +2929,240 @@ pub fn text_menu(resp: &Response, id: egui::Id, text: &mut String, edit: bool) -
 	st.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(at))));
 	st.store(ctx, id);
 	true
+}
+
+
+
+
+pub struct TtfKind {
+	pub atlas: bool,
+	pub sjis: bool,
+	pub font_exts: &'static [&'static str],
+}
+
+pub struct TtfJob {
+	pub font: PathBuf,
+	pub atlas: PathBuf,
+	pub ttf: PathBuf,
+	pub chars: String,
+	pub sjis: bool,
+}
+
+#[derive(Default)]
+pub struct TtfPage {
+	pub font: String,
+	pub atlas: String,
+	pub ttf: String,
+	pub chars: usize,
+	pub own: String,
+	pub sjis: bool,
+	rx: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
+	pub last: Option<(bool, String)>,
+}
+
+impl TtfPage {
+	pub fn load(st: &Settings) -> TtfPage {
+		TtfPage {
+			font: st.get_or("ttf_font", "").into(),
+			atlas: st.get_or("ttf_atlas", "").into(),
+			ttf: st.get_or("ttf_file", "").into(),
+			chars: st.get_or("ttf_chars", "0").parse().unwrap_or(0).min(2),
+			own: st.get_or("ttf_own", "").into(),
+			sjis: st.get("ttf_sjis") == Some("1"),
+			..Default::default()
+		}
+	}
+	pub fn save(&self, st: &mut Settings) {
+		st.set("ttf_font", &self.font);
+		st.set("ttf_atlas", &self.atlas);
+		st.set("ttf_file", &self.ttf);
+		st.set("ttf_chars", &self.chars.to_string());
+		st.set("ttf_own", &self.own);
+		st.set("ttf_sjis", if self.sjis { "1" } else { "0" });
+	}
+	pub fn busy(&self) -> bool {
+		self.rx.is_some()
+	}
+	pub fn spawn(&mut self, ctx: &egui::Context, f: impl FnOnce() -> Result<String, String> + Send + 'static) {
+		let (tx, rx) = std::sync::mpsc::channel();
+		let ctx = ctx.clone();
+		std::thread::spawn(move || {
+			let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err(tr("внутренняя ошибка программы", "internal program error").into()));
+			let _ = tx.send(r);
+			ctx.request_repaint();
+		});
+		self.rx = Some(rx);
+		self.last = None;
+	}
+	pub fn poll(&mut self) -> Option<Result<String, String>> {
+		let r = self.rx.as_ref()?.try_recv().ok()?;
+		self.rx = None;
+		self.last = Some((r.is_ok(), match &r { Ok(s) | Err(s) => s.clone() }));
+		Some(r)
+	}
+	pub fn out_dir(&self) -> String {
+		std::path::Path::new(self.font.trim()).parent().map(|d| d.display().to_string()).unwrap_or_default()
+	}
+	fn job(&self, k: &TtfKind) -> Result<TtfJob, String> {
+		let path = |s: &str, what: &str| {
+			let p = PathBuf::from(s.trim().trim_matches('"'));
+			if s.trim().is_empty() { Err(format!("{} {what}", tr("Не выбран", "Not chosen:"))) } else if !p.is_file() { Err(format!("{} {}", tr("Нет файла", "No file"), p.display())) } else { Ok(p) }
+		};
+		let font = path(&self.font, tr("шрифт игры", "game font"))?;
+		let ttf = path(&self.ttf, tr("шрифт .ttf", ".ttf font"))?;
+		let atlas = if !k.atlas {
+			PathBuf::new()
+		} else if self.atlas.trim().is_empty() && let Some(a) = guess_atlas(&font) {
+			a
+		} else {
+			path(&self.atlas, tr("атлас букв", "glyph atlas"))?
+		};
+		let chars = match self.chars {
+			0 => "ru".to_string(),
+			1 => "all".to_string(),
+			_ if self.own.trim().is_empty() => return Err(tr("Впишите свои буквы", "Type your letters").into()),
+			_ => self.own.clone(),
+		};
+		Ok(TtfJob { font, atlas, ttf, chars, sjis: k.sjis && self.sjis })
+	}
+}
+
+fn guess_atlas(font: &std::path::Path) -> Option<PathBuf> {
+	let stem = font.file_stem()?.to_string_lossy().trim_end_matches("_ttf").to_string();
+	let same = font.with_file_name(format!("{stem}.png"));
+	if same.is_file() {
+		return Some(same);
+	}
+	let mut root = font.parent()?;
+	for _ in 0..6 {
+		root = root.parent()?;
+		let mut found = None;
+		let mut stack = vec![root.to_path_buf()];
+		let mut seen = 0;
+		while let Some(d) = stack.pop() {
+			seen += 1;
+			if seen > 4000 {
+				break;
+			}
+			for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+				let p = e.path();
+				if p.is_dir() {
+					stack.push(p);
+				} else if p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(&format!("{stem}.png"))) {
+					let en = p.parent().and_then(|x| x.file_name()).is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("image_en"));
+					if en || found.is_none() {
+						found = Some(p.clone());
+					}
+				}
+			}
+		}
+		if found.is_some() {
+			return found;
+		}
+	}
+	None
+}
+
+pub fn ttf_page(ui: &mut Ui, p: &Pal, x0: f32, w: f32, mut y: f32, st: &mut TtfPage, k: &TtfKind, busy: bool) -> (f32, Option<Result<TtfJob, String>>, bool) {
+	let busy = busy || st.busy();
+	let label_h = 16.0;
+	let mut changed = false;
+	let caption = |ui: &Ui, x: f32, y: f32, t: &str| {
+		ui.painter().galley(Pos2::new(x, y), ui.fonts(|f| f.layout_job(caps_job(t, p.muted))), p.muted);
+	};
+	let field = |ui: &mut Ui, x: f32, y: f32, w: f32, id: &str, v: &mut String, hint: &str| -> (bool, bool) {
+		let mut r = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, 36.0))));
+		let (edited, browse, _) = path_field(&mut r, p, id, v, 36.0, hint, tr("Обзор…", "Browse…"), v.trim().is_empty(), !busy);
+		(edited, browse)
+	};
+	let pick = |cur: &str, title: &str, name: &str, exts: &[&str]| -> Option<String> {
+		let start = std::path::Path::new(cur.trim()).parent().map(|d| d.display().to_string()).unwrap_or_default();
+		pick_files(&start, title, name, exts, false).into_iter().next().map(|f| f.display().to_string())
+	};
+
+	caption(ui, x0, y, tr("Шрифт игры (из игры или из проекта Tool)", "Game font (from the game or a Tool project)"));
+	let hint = if k.atlas { tr("font_us.fnt или font_us.json", "font_us.fnt or font_us.json") } else { tr("font.itf или font.json (рядом font.png)", "font.itf or font.json (font.png next to it)") };
+	let (ed, browse) = field(ui, x0, y + label_h + 5.0, w, "ttf_font", &mut st.font, hint);
+	changed |= ed;
+	if browse
+		&& let Some(f) = pick(&st.font, tr("Шрифт игры", "Game font"), tr("Шрифт игры", "Game font"), k.font_exts) {
+			st.font = f;
+			changed = true;
+			if k.atlas && let Some(a) = guess_atlas(std::path::Path::new(&st.font)) {
+				st.atlas = a.display().to_string();
+			}
+		}
+	y += label_h + 5.0 + 36.0 + 12.0;
+
+	let cw = if k.atlas { (w - 14.0) / 2.0 } else { w };
+	caption(ui, x0, y, tr("Шрифт из FontCreator (.ttf, .otf)", "Font from FontCreator (.ttf, .otf)"));
+	let (ed, browse) = field(ui, x0, y + label_h + 5.0, cw, "ttf_file", &mut st.ttf, tr("Перетащите .ttf или нажмите «Обзор…»", "Drop a .ttf or click “Browse…”"));
+	changed |= ed;
+	if browse
+		&& let Some(f) = pick(&st.ttf, tr("Шрифт .ttf / .otf", ".ttf / .otf font"), "TrueType / OpenType", &["ttf", "otf", "ttc"]) {
+			st.ttf = f;
+			changed = true;
+		}
+	if k.atlas {
+		caption(ui, x0 + cw + 14.0, y, tr("Атлас букв (font_us.png)", "Glyph atlas (font_us.png)"));
+		let (ed, browse) = field(ui, x0 + cw + 14.0, y + label_h + 5.0, cw, "ttf_atlas", &mut st.atlas, tr("картинка с буквами шрифта", "the font's glyph picture"));
+		changed |= ed;
+		if browse
+			&& let Some(f) = pick(&st.atlas, tr("Атлас букв", "Glyph atlas"), "PNG", &["png"]) {
+				st.atlas = f;
+				changed = true;
+			}
+	}
+	y += label_h + 5.0 + 36.0 + 12.0;
+
+	let hw = (w - 14.0) / 2.0;
+	caption(ui, x0, y, tr("Какие буквы взять из .ttf", "Which letters to take from the .ttf"));
+	{
+		let mut r = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(Pos2::new(x0, y + label_h + 5.0), Vec2::new(hw, 36.0))));
+		if busy {
+			r.disable();
+		}
+		let items = [tr("Русские", "Russian"), tr("Все", "All"), tr("Свои", "Custom")];
+		let tips = [tr("Кириллица и « » — – … №", "Cyrillic and « » — – … №"), tr("Все буквы, что есть в .ttf (заменят буквы игры с теми же кодами)", "Every letter in the .ttf (replaces the game's letters with the same codes)"), tr("Только буквы, вписанные справа", "Only the letters typed on the right")];
+		changed |= segmented(&mut r, p, "ttf_chars", &items, &mut st.chars, Some(hw), 36.0, 8, f_body(13.5), &tips);
+	}
+	let rx = x0 + hw + 14.0;
+	if st.chars == 2 {
+		caption(ui, rx, y, tr("Свои буквы", "Your letters"));
+		let rr = Rect::from_min_size(Pos2::new(rx, y + label_h + 5.0), Vec2::new(hw, 36.0));
+		ui.painter().rect(rr, 8, p.surface, Stroke::new(1.0_f32, p.div), StrokeKind::Inside);
+		let mut r = ui.new_child(egui::UiBuilder::new().max_rect(rr.shrink2(Vec2::new(10.0, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+		if r.add(egui::TextEdit::singleline(&mut st.own).frame(false).font(f_body(13.5)).desired_width(hw - 20.0).interactive(!busy).hint_text(tr("например: АБВабв«»", "e.g.: АБВабв«»")).margin(egui::Margin::ZERO)).lost_focus() {
+			changed = true;
+		}
+	} else if k.sjis {
+		caption(ui, rx, y, tr("Коды букв", "Letter codes"));
+		let mut r = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(Pos2::new(rx, y + label_h + 5.0), Vec2::new(hw, 36.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+		if busy {
+			r.disable();
+		}
+		changed |= checkbox(&mut r, p, &mut st.sjis, tr("На однобайтовые коды SJIS (схема перевода)", "On one-byte SJIS codes (translation scheme)"), 16.0, f_body(13.0))
+			.on_hover_text(tr("А..Я → A1..C1, а..ь → C2..DF, э ю я → ` ^ _\nСнято — русские буквы на свои коды Unicode", "А..Я → A1..C1, а..ь → C2..DF, э ю я → ` ^ _\nUnticked — Russian letters on their own Unicode codes"))
+			.changed();
+	}
+	y += label_h + 5.0 + 36.0 + 18.0;
+
+	let title = if st.busy() { tr("Делается…", "Working…") } else { tr("Сделать шрифт", "Make the font") };
+	let sub = if k.atlas { tr("→ <имя>_ttf.fnt + .json и атлас <атлас>_ttf.png — для игры и редактора книг", "→ <name>_ttf.fnt + .json and atlas <atlas>_ttf.png — for the game and the books editor") } else { tr("→ <имя>_ttf.itf и <имя>_ttf.png + .json — для игры и редактора книг", "→ <name>_ttf.itf and <name>_ttf.png + .json — for the game and the books editor") };
+	let mut job = None;
+	if action_button(ui, p, Rect::from_min_size(Pos2::new(x0, y), Vec2::new(w, 76.0)), "ttf", "file-plus", title, sub, busy, st.busy(), None) {
+		job = Some(st.job(k));
+	}
+	y += 76.0 + 14.0;
+	(y, job, changed)
+}
+
+pub fn ttf_help() -> (&'static str, &'static str) {
+	(
+		tr("Шрифт из .ttf", "Font from .ttf"),
+		tr(
+			"Буквы рисуют в FontCreator и сохраняют в .ttf / .otf. Выберите шрифт игры (из игры или из папки проекта), .ttf и — если нужно — атлас букв. Программа подгонит буквы под шрифт игры: заглавные той же высоты, что латинская «H», на той же линии строки — и сохранит рядом со шрифтом игры новый шрифт «_ttf» для игры и для редактора книг. Буквы с теми же кодами заменяются, остальные остаются как в игре.",
+			"Letters are drawn in FontCreator and saved as .ttf / .otf. Choose the game font (from the game or the project folder), the .ttf and — if needed — the glyph atlas. The program fits the letters to the game font: capitals as tall as the Latin “H”, on the same baseline — and saves a new “_ttf” font next to the game font, for the game and the books editor. Letters with the same codes are replaced, the rest stay as in the game.",
+		),
+	)
 }

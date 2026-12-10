@@ -105,11 +105,11 @@ pub fn set_build_speed(v: f64) {
 pub fn fmt_time(secs: f64) -> String {
 	let m = (secs / 60.0).round() as u64;
 	if m < 1 {
-		tr("меньше минуты", "under a minute").into()
+		tr("меньше минуты", "less than a minute").into()
 	} else if m < 60 {
-		lformat!("≈ {m} мин", "≈ {m} min")
+		trf!("≈ {m} мин", "≈ {m} min")
 	} else {
-		lformat!("≈ {} ч {} мин", "≈ {} h {} min", m / 60, m % 60)
+		trf!("≈ {} ч {} мин", "≈ {} h {} min", m / 60, m % 60)
 	}
 }
 
@@ -171,11 +171,11 @@ pub fn plural(n: usize, one: &str, few: &str, many: &str) -> String {
 pub fn fmt_size(b: u64) -> String {
 	let mb = b as f64 / 1048576.0;
 	if mb >= 1000.0 {
-		lformat!("{:.1} ГБ", "{:.1} GB", mb / 1024.0).replace('.', ",")
+		trf!("{:.1} ГБ", "{:.1} GB", mb / 1024.0).replace('.', ",")
 	} else if mb >= 1.0 {
-		lformat!("{} МБ", "{} MB", mb.round() as u64)
+		trf!("{} МБ", "{} MB", mb.round() as u64)
 	} else {
-		lformat!("{} КБ", "{} KB", ((b as f64) / 1024.0).round().max(1.0) as u64)
+		trf!("{} КБ", "{} KB", ((b as f64) / 1024.0).round().max(1.0) as u64)
 	}
 }
 
@@ -191,7 +191,7 @@ fn describe(c: &Counts) -> String {
 		v.push(plural(c.tables, tr("таблица", "table"), tr("таблицы", "tables"), tr("таблиц", "tables")));
 	}
 	if c.images > 0 {
-		v.push(plural(c.images, tr("картинка", "image"), tr("картинки", "images"), tr("картинок", "images")));
+		v.push(plural(c.images, tr("картинка", "picture"), tr("картинки", "pictures"), tr("картинок", "pictures")));
 	}
 	if c.fonts > 0 {
 		v.push(plural(c.fonts, tr("шрифт", "font"), tr("шрифта", "fonts"), tr("шрифтов", "fonts")));
@@ -266,18 +266,18 @@ fn game_item(s: kjobs::ScanItem) -> Item {
 	};
 	let n = c.total();
 	let desc = if let Some(e) = &s.error {
-		lformat!("Не удалось прочитать: {e}", "Could not read: {e}")
+		trf!("Не удалось прочитать: {e}", "Could not read: {e}")
 	} else {
 		match group {
-			G_TEXT => lformat!("Найдено: {}", "Found: {}", describe(c)),
-			G_TEX => lformat!("{} → .png или .dds", "{} → .png or .dds", plural(c.images.max(n), tr("картинка", "image"), tr("картинки", "images"), tr("картинок", "images"))),
-			G_VOICE => lformat!("Озвучка · {}", "Voices · {}", plural(n, tr("файл", "file"), tr("файла", "files"), tr("файлов", "files"))),
-			G_SOUND if base.starts_with("vfx") => lformat!("Визуальные эффекты · {}", "Visual effects · {}", plural(n, tr("файл", "file"), tr("файла", "files"), tr("файлов", "files"))),
-			G_SOUND => lformat!("Звуковые эффекты · {}", "Sound effects · {}", plural(n, tr("файл", "file"), tr("файла", "files"), tr("файлов", "files"))),
-			G_MODELS if base.contains("info") => lformat!("Описания моделей · {}", "Model descriptions · {}", plural(n, tr("файл", "file"), tr("файла", "files"), tr("файлов", "files"))),
-			G_MODELS if base.contains("cubemap") => lformat!("Карты окружения · {}", "Environment maps · {}", plural(n, tr("файл", "file"), tr("файла", "files"), tr("файлов", "files"))),
-			G_MODELS => lformat!("Модели · {}", "Models · {}", plural(n, tr("файл", "file"), tr("файла", "files"), tr("файлов", "files"))),
-			_ => lformat!("{} — текста для перевода нет", "{}: no text to translate", plural(n, tr("файл", "file"), tr("файла", "files"), tr("файлов", "files"))),
+			G_TEXT => trf!("Найдено: {}", "Found: {}", describe(c)),
+			G_TEX => trf!("{} → .png или .dds", "{} → .png or .dds", plural(c.images.max(n), tr("картинка", "picture"), tr("картинки", "pictures"), tr("картинок", "pictures"))),
+			G_VOICE => trf!("Озвучка · {}", "Voice · {}", plural(n, tr("файл", "file"), tr("файла", "files"), tr("файлов", "files"))),
+			G_SOUND if base.starts_with("vfx") => trf!("Визуальные эффекты · {}", "Visual effects · {}", plural(n, tr("файл", "file"), tr("файла", "files"), tr("файлов", "files"))),
+			G_SOUND => trf!("Звуковые эффекты · {}", "Sound effects · {}", plural(n, tr("файл", "file"), tr("файла", "files"), tr("файлов", "files"))),
+			G_MODELS if base.contains("info") => trf!("Описания моделей · {}", "Model descriptions · {}", plural(n, tr("файл", "file"), tr("файла", "files"), tr("файлов", "files"))),
+			G_MODELS if base.contains("cubemap") => trf!("Карты окружения · {}", "Environment maps · {}", plural(n, tr("файл", "file"), tr("файла", "files"), tr("файлов", "files"))),
+			G_MODELS => trf!("Модели · {}", "Models · {}", plural(n, tr("файл", "file"), tr("файла", "files"), tr("файлов", "files"))),
+			_ => trf!("{} — текста для перевода нет", "{} — no text to translate", plural(n, tr("файл", "file"), tr("файла", "files"), tr("файлов", "files"))),
 		}
 	};
 	Item { key: s.key, name: s.name, lang, desc, right: fmt_size(s.size), right_ok: false, group, on: true, size: s.size, unpacked: s.unpacked, changed: 0, out_key: String::new(), out_size: 0 }
@@ -317,7 +317,7 @@ fn proj_item(s: kjobs::ProjItem) -> Item {
 		desc.push_str(" (.xlsx)");
 	}
 	let _ = first_seg;
-	let (right, ok) = if s.changed > 0 { (lformat!("изменено {}", "{} changed", s.changed), true) } else { (tr("без изменений", "no changes").to_string(), false) };
+	let (right, ok) = if s.changed > 0 { (trf!("изменено {}", "changed {}", s.changed), true) } else { (tr("без изменений", "unchanged").to_string(), false) };
 	Item { key: s.key, name: s.name, lang, desc, right, right_ok: ok, group, on: true, size: 0, unpacked: 0, changed: s.changed, out_key: s.archive, out_size: s.archive_size }
 }
 
@@ -520,21 +520,21 @@ impl Picker {
 			y += 30.0;
 			let n_all = self.items.len();
 			let headline = if struct_page {
-				tr("Как разложить разобранные файлы в папке проекта?", "How should the decompiled files be laid out in the project folder?").to_string()
+				tr("Как разложить разобранные файлы в папке проекта?", "How to arrange the decompiled files in the project folder?").to_string()
 			} else if fmt_page {
-				tr("В каком виде разобрать файлы для правки и что делать с остальными?", "In what form to unpack the files for editing, and what to do with the rest?").to_string()
+				tr("В каком виде разобрать файлы для правки и что делать с остальными?", "In what form to decompile the files for editing, and what to do with the rest?").to_string()
 			} else if self.scanning() {
-				if decomp { tr("Сканирую папку…", "Scanning the folder…").to_string() } else { tr("Смотрю папку проекта…", "Reading the project folder…").to_string() }
+				if decomp { tr("Сканирую папку…", "Scanning the folder…").to_string() } else { tr("Смотрю папку проекта…", "Looking at the project folder…").to_string() }
 			} else if decomp {
 				if n_all == 0 {
-					tr("Подходящих архивов не найдено — укажите папку игры (где лежат sora_1st.exe / sora_2nd.exe и pac\\steam)", "No suitable archives found: choose the game folder (the one with sora_1st.exe / sora_2nd.exe and pac\\steam)").to_string()
+					tr("Подходящих архивов не найдено — укажите папку игры (где лежат sora_1st.exe / sora_2nd.exe и pac\\steam)", "No suitable archives found — set the game folder (with sora_1st.exe / sora_2nd.exe and pac\\steam)").to_string()
 				} else {
 					let total: u64 = self.items.iter().map(|i| i.size).sum();
-					lformat!("Найдено {} ({}). По умолчанию отмечено всё — снимите лишнее.", "Found {} ({}). Everything is ticked by default: untick what you don't need.", plural(n_all, tr("пункт", "item"), tr("пункта", "items"), tr("пунктов", "items")), fmt_size(total))
+					trf!("Найдено {} ({}). По умолчанию отмечено всё — снимите лишнее.", "Found {} ({}). Everything is ticked by default — untick what you don't need.", plural(n_all, tr("пункт", "item"), tr("пункта", "items"), tr("пунктов", "items")), fmt_size(total))
 				}
 			} else {
 				let ch: usize = self.items.iter().map(|i| i.changed).sum();
-				lformat!("{} · {}, изменено {}", "{} · {}, {} changed", self.dir, plural(n_all, tr("папка", "folder"), tr("папки", "folders"), tr("папок", "folders")), plural(ch, tr("файл", "file"), tr("файла", "files"), tr("файлов", "files")))
+				trf!("{} · {}, изменено {}", "{} · {}, changed {}", self.dir, plural(n_all, tr("папка", "folder"), tr("папки", "folders"), tr("папок", "folders")), plural(ch, tr("файл", "file"), tr("файла", "files"), tr("файлов", "files")))
 			};
 			paint_text_clipped(ui, Rect::from_min_size(Pos2::new(x0, y), Vec2::new(x1 - x0, 18.0)), &headline, f_body(13.0), p.muted, Align2::LEFT_CENTER);
 			y += 26.0;
@@ -553,7 +553,7 @@ impl Picker {
 			} else {
 				let text: &[usize] = &[G_TEXT];
 				let tex: &[usize] = &[G_TEXT, G_TEX];
-				let chips: [(&str, Option<&[usize]>); 4] = [(tr("Только текст", "Text only"), Some(text)), (tr("Текст+текстуры", "Text+textures"), Some(tex)), (tr("Всё", "All"), None), (tr("Снять всё", "Clear all"), Some(&[]))];
+				let chips: [(&str, Option<&[usize]>); 4] = [(tr("Только текст", "Text only"), Some(text)), (tr("Текст+текстуры", "Text+textures"), Some(tex)), (tr("Всё", "All"), None), (tr("Снять всё", "Untick all"), Some(&[]))];
 				let mut cx = x0;
 				for (i, (label, g)) in chips.iter().enumerate() {
 					let tw = painter.layout_no_wrap(label.to_string(), f_body(13.0), p.text).size().x + 28.0;
@@ -599,7 +599,7 @@ impl Picker {
 					pick
 				};
 				if struct_page {
-					let sections = [(false, tr("Как в игре", "As in the game"), [tr("Папки игры прямо в папке проекта,", "The game's folders right in the project folder,"), tr("как раньше.", "as before.")]), (true, tr("По разделам", "By section"), [tr("Папки разделов программа создаст сама:", "The program creates the section folders itself:"), tr("«Текст для перевода», «Текстуры», «Озвучка»…", "Text for translation, Textures, Voices…")])];
+					let sections = [(false, tr("Как в игре", "As in the game"), [tr("Папки игры прямо в папке проекта,", "Game folders directly in the project folder,"), tr("как раньше.", "as before.")]), (true, tr("По разделам", "By section"), [tr("Папки разделов программа создаст сама:", "The program creates the section folders itself:"), tr("«Текст для перевода», «Текстуры», «Озвучка»…", "Text for translation, Textures, Voices…")])];
 					if let Some(v) = row(ui, &mut cy, tr("Папки проекта", "Project folders"), "structfmt", self.sections, sections) {
 						self.sections = v;
 					}
@@ -608,19 +608,19 @@ impl Picker {
 					paint_tree(ui, p, tr, &self.tree_lines());
 				} else {
 				if has_tex {
-					let dds = [tr("Как в игре — быстрее и без потерь.", "As in the game: faster and lossless."), tr("Нужен редактор с поддержкой DDS.", "Needs an editor that supports DDS.")];
-					if let Some(v) = row(ui, &mut cy, tr("Текстуры", "Textures"), "texfmt", self.tex_dds, [(false, tr(".png — обычные картинки", ".png: ordinary images"), [tr("Любой редактор: Photoshop, GIMP, Krita.", "Any editor: Photoshop, GIMP, Krita."), tr("При сборке сожмутся обратно.", "They are compressed back when building.")]), (true, tr(".dds — как в игре", ".dds: as in the game"), dds)]) {
+					let dds = [tr("Как в игре — быстрее и без потерь.", "As in the game — faster and lossless."), tr("Нужен редактор с поддержкой DDS.", "Needs an editor with DDS support.")];
+					if let Some(v) = row(ui, &mut cy, tr("Текстуры", "Textures"), "texfmt", self.tex_dds, [(false, tr(".png — обычные картинки", ".png — ordinary pictures"), [tr("Любой редактор: Photoshop, GIMP, Krita.", "Any editor: Photoshop, GIMP, Krita."), tr("При сборке сожмутся обратно.", "Compressed back when building.")]), (true, tr(".dds — как в игре", ".dds — as in the game"), dds)]) {
 						self.tex_dds = v;
 					}
 				}
 				if has_tab
-					&& let Some(v) = row(ui, &mut cy, tr("Таблицы", "Tables"), "tabfmt", self.tables_json, [(false, ".xlsx — Excel", [tr("Только текст для перевода.", "Only the text to translate."), tr("Рядом оригинал.", "The original is next to it.")]), (true, tr(".json — все поля", ".json: all fields"), [tr("Текст и числа с названиями полей.", "Text and numbers with field names."), tr("Записи добавлять и удалять нельзя.", "Records cannot be added or removed.")])]) {
+					&& let Some(v) = row(ui, &mut cy, tr("Таблицы", "Tables"), "tabfmt", self.tables_json, [(false, ".xlsx — Excel", [tr("Только текст для перевода.", "Only the text to translate."), tr("Рядом оригинал.", "The original is next to it.")]), (true, tr(".json — все поля", ".json — all fields"), [tr("Текст и числа с названиями полей.", "Text and numbers with field names."), tr("Записи добавлять и удалять нельзя.", "Records can't be added or deleted.")])]) {
 						self.tables_json = v;
 					}
-				if let Some(v) = row(ui, &mut cy, tr("Файлы без перевода (модели, сцены карт, звуки)", "Files without text (models, map scenes, sounds)"), "otherfmt", self.other_files, [(false, tr("Не класть в папку", "Leave them out"), [tr("Для перевода они не нужны.", "Not needed for translation."), tr("При сборке берутся из игры.", "The build takes them from the game.")]), (true, tr("Класть как есть", "Copy as they are"), [tr("Если хотите их менять.", "If you want to change them."), tr("Займут место на диске.", "They take disk space.")])]) {
+				if let Some(v) = row(ui, &mut cy, tr("Файлы без перевода (модели, сцены карт, звуки)", "Files without translation (models, map scenes, sounds)"), "otherfmt", self.other_files, [(false, tr("Не класть в папку", "Don't put in the folder"), [tr("Для перевода они не нужны.", "They are not needed for translation."), tr("При сборке берутся из игры.", "Taken from the game when building.")]), (true, tr("Класть как есть", "Put as is"), [tr("Если хотите их менять.", "If you want to change them."), tr("Займут место на диске.", "They take disk space.")])]) {
 					self.other_files = v;
 				}
-				if let Some(v) = row(ui, &mut cy, tr("Если файл не получится разобрать", "If a file cannot be unpacked"), "failfmt", self.keep_failed, [(true, tr("Положить как есть", "Copy it as it is"), [tr("Файл игры без изменений,", "The game file unchanged,"), tr("в журнале — предупреждение.", "with a warning in the log.")]), (false, tr("Пропустить", "Skip it"), [tr("Файла в папке не будет,", "The file is not in the folder,"), tr("только запись в журнале.", "only a line in the log.")])]) {
+				if let Some(v) = row(ui, &mut cy, tr("Если файл не получится разобрать", "If a file can't be decompiled"), "failfmt", self.keep_failed, [(true, tr("Положить как есть", "Put as is"), [tr("Файл игры без изменений,", "The game file unchanged,"), tr("в журнале — предупреждение.", "a warning in the log.")]), (false, tr("Пропустить", "Skip"), [tr("Файла в папке не будет,", "The file won't be in the folder,"), tr("только запись в журнале.", "only an entry in the log.")])]) {
 					self.keep_failed = v;
 				}
 				}
@@ -642,17 +642,17 @@ impl Picker {
 					}
 					let state = if on == 0 { 0 } else if on == idx.len() { 1 } else { 2 };
 					tri_box(ui, Rect::from_center_size(Pos2::new(hr.min.x + 21.0, hr.center().y), Vec2::splat(18.0)), state);
-					let title = group.0.to_uppercase();
+					let title = trc(group.0).to_uppercase();
 					let tg = ui.fonts(|f| f.layout_job(caps_job(&title, p.muted)));
 					let tw = tg.size().x;
 					ui.painter().galley(Pos2::new(hr.min.x + 40.0, hr.center().y - tg.size().y / 2.0), tg, p.muted);
 					let note = if g == G_OTHER && !decomp {
-						tr("попадут в сборку, только если изменены", "only go into the build if changed")
+						tr("попадут в сборку, только если изменены", "get into the build only if changed")
 					} else {
-						group.1
+						trc(group.1)
 					};
 					ui.painter().text(Pos2::new(hr.min.x + 52.0 + tw, hr.center().y), Align2::LEFT_CENTER, note, f_body(12.0), p.muted.gamma_multiply(0.85));
-					ui.painter().text(Pos2::new(hr.max.x - 12.0, hr.center().y), Align2::RIGHT_CENTER, lformat!("{on} из {}", "{on} of {}", idx.len()), f_body(12.0), p.muted);
+					ui.painter().text(Pos2::new(hr.max.x - 12.0, hr.center().y), Align2::RIGHT_CENTER, trf!("{on} из {}", "{on} of {}", idx.len()), f_body(12.0), p.muted);
 					if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
 						let v = on != idx.len();
 						for &i in &idx {
@@ -694,11 +694,11 @@ impl Picker {
 			let (has_tex, has_tab) = self.fmt_kinds();
 			let has_fmt = decomp;
 			let (summary, hint) = if struct_page {
-				let s = if self.sections { tr("По разделам — папки разделов создаются в папке проекта", "By section: section folders are created in the project folder") } else { tr("Как в игре — папки игры прямо в папке проекта", "As in the game: the game's folders right in the project folder") };
-				(s.to_string(), tr("Уже разобранные папки остаются там, где лежат", "Folders that are already decompiled stay where they are").to_string())
+				let s = if self.sections { tr("По разделам — папки разделов создаются в папке проекта", "By section — section folders are created in the project folder") } else { tr("Как в игре — папки игры прямо в папке проекта", "As in the game — game folders directly in the project folder") };
+				(s.to_string(), tr("Уже разобранные папки остаются там, где лежат", "Already decompiled folders stay where they are").to_string())
 			} else if fmt_page {
-				let tex = lformat!("Текстуры — в {}", "Textures: as {}", if self.tex_dds { ".dds" } else { ".png" });
-				let tab = lformat!("Таблицы — в {}", "Tables to {}", if self.tables_json { ".json" } else { ".xlsx" });
+				let tex = trf!("Текстуры — в {}", "Textures — in {}", if self.tex_dds { ".dds" } else { ".png" });
+				let tab = trf!("Таблицы — в {}", "Tables — in {}", if self.tables_json { ".json" } else { ".xlsx" });
 				let mut parts = Vec::new();
 				if has_tex {
 					parts.push(tex);
@@ -706,35 +706,35 @@ impl Picker {
 				if has_tab {
 					parts.push(tab);
 				}
-				parts.push(lformat!("без перевода — {}", "without text: {}", if self.other_files { tr("класть", "copy") } else { tr("не класть", "leave out") }));
+				parts.push(trf!("без перевода — {}", "without translation — {}", if self.other_files { tr("класть", "put") } else { tr("не класть", "don't put") }));
 				let s = parts.join(" · ");
-				(s, tr("Выбор запоминается — в следующий раз будет отмечен он же", "The choice is remembered and will be ticked next time").to_string())
+				(s, tr("Выбор запоминается — в следующий раз будет отмечен он же", "The choice is remembered — next time the same will be ticked").to_string())
 			} else if self.scanning() {
 				(tr("Идёт сканирование…", "Scanning…").to_string(), String::new())
 			} else if n_on == 0 {
 				(tr("Ничего не выбрано", "Nothing selected").to_string(), if decomp { tr("Отметьте хотя бы один пункт", "Tick at least one item").to_string() } else { tr("Отметьте хотя бы одну папку", "Tick at least one folder").to_string() })
 			} else if decomp {
 				let size: u64 = self.items.iter().filter(|i| i.on).map(|i| i.size).sum();
-				let h = if size > (1u64 << 30) { tr("Большой объём — распаковка займёт время и место на диске", "Large amount: unpacking will take time and disk space").to_string() } else { tr("Займёт немного времени", "Won't take long").to_string() };
+				let h = if size > (1u64 << 30) { tr("Большой объём — распаковка займёт время и место на диске", "Large volume — unpacking will take time and disk space").to_string() } else { tr("Займёт немного времени", "Won't take long").to_string() };
 				let unp: u64 = self.items.iter().filter(|i| i.on).map(|i| i.unpacked).sum();
-				let after = if unp > 0 { lformat!(" → разобранные ≈ {}", " → unpacked ≈ {}", fmt_size(unp)) } else { String::new() };
+				let after = if unp > 0 { trf!(" → разобранные ≈ {}", " → decompiled ≈ {}", fmt_size(unp)) } else { String::new() };
 				let h = match (unp > 0, speed()) {
-					(true, v) if v > 0.0 => lformat!("{h} · займёт {}", "{h} · takes {}", fmt_time(unp as f64 / v)),
-					(true, _) => lformat!("{h} · время — после первой разборки", "{h} · time is shown after the first decompile"),
+					(true, v) if v > 0.0 => trf!("{h} · займёт {}", "{h} · will take {}", fmt_time(unp as f64 / v)),
+					(true, _) => trf!("{h} · время — после первой разборки", "{h} · time — after the first decompiling"),
 					_ => h,
 				};
-				(lformat!("Выбрано {n_on} из {n_all} · {}{after}", "Selected {n_on} of {n_all} · {}{after}", fmt_size(size)), h)
+				(trf!("Выбрано {n_on} из {n_all} · {}{after}", "Selected {n_on} of {n_all} · {}{after}", fmt_size(size)), h)
 			} else {
 				let ch: usize = self.items.iter().filter(|i| i.on).map(|i| i.changed).sum();
 				let h = tr("Неотмеченные папки не пересобираются", "Unticked folders are not rebuilt").to_string();
 				let out = self.out_estimate();
-				let after = if out > 0 { lformat!(" → запишется ≈ {}", " → writes ≈ {}", fmt_size(out)) } else { String::new() };
+				let after = if out > 0 { trf!(" → запишется ≈ {}", " → will write ≈ {}", fmt_size(out)) } else { String::new() };
 				let h = match (out > 0, build_speed()) {
-					(true, v) if v > 0.0 => lformat!("{h} · займёт {}", "{h} · takes {}", fmt_time(out as f64 / v)),
-					(true, _) => lformat!("{h} · время — после первой сборки", "{h} · time is shown after the first build"),
+					(true, v) if v > 0.0 => trf!("{h} · займёт {}", "{h} · will take {}", fmt_time(out as f64 / v)),
+					(true, _) => trf!("{h} · время — после первой сборки", "{h} · time — after the first build"),
 					_ => h,
 				};
-				(lformat!("Собрать {n_on} из {n_all} · изменено {}{after}", "Build {n_on} of {n_all} · {} changed{after}", plural(ch, tr("файл", "file"), tr("файла", "files"), tr("файлов", "files"))), h)
+				(trf!("Собрать {n_on} из {n_all} · изменено {}{after}", "Build {n_on} of {n_all} · changed {}{after}", plural(ch, tr("файл", "file"), tr("файла", "files"), tr("файлов", "files"))), h)
 			};
 			painter.text(Pos2::new(x0, foot.center().y - 9.0), Align2::LEFT_CENTER, summary, f_semi(14.0), p.text);
 			painter.text(Pos2::new(x0, foot.center().y + 11.0), Align2::LEFT_CENTER, hint, f_body(12.0), p.muted);

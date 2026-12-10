@@ -17,7 +17,12 @@ name = "LiberlCompare"
 path = "src/liberl_compare_main.rs"
 
 [dependencies]
+ab_glyph = "0.2.32"
 image = { version = "0.24.5", default-features = false, features = ["png", "webp"] }
+libwebp-sys = "0.14"
+mimalloc = { version = "0.1", default-features = false }
+dhat = { version = "0.3", optional = true }
+arboard = { version = "3.6", default-features = false }
 serde = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 rust_xlsxwriter = { version = "0.80", default-features = false }
@@ -26,11 +31,11 @@ block_compression = { version = "0.10.0", default-features = false, features = [
 ingert = { path = "../libs/ingert" }
 ingert-syntax = { path = "../libs/ingert-syntax" }
 lz4_flex = "0.11"
+zstd = { version = "0.13", default-features = false }
 xxhash-rust = { version = "0.8", features = ["xxh64"] }
 
 eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts"] }
 egui_extras = { version = "0.31", default-features = false, features = ["svg"] }
-arboard = { version = "3.6", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts", "x11"] }
@@ -41,5 +46,17 @@ raw-window-handle = "0.6"
 
 windows-sys = { version = "0.59", features = ["Win32_System_Console", "Win32_UI_Shell", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Controls", "Win32_UI_Controls_Dialogs", "Win32_Storage_FileSystem", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Registry", "Win32_System_SystemInformation"] }
 
+[features]
+game-tests = []
+dhat-heap = ["dep:dhat"]
+
 [build-dependencies]
 embed-manifest = "1.4"
+
+[dev-dependencies]
+proptest = "1"
+egui_kittest = { version = "0.31", features = ["eframe"] }
+eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts", "accesskit"] }
+assert_cmd = "2"
+pretty_assertions = "1"
+insta = "1"

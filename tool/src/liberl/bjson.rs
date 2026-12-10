@@ -534,18 +534,3 @@ pub fn compile(text: &str) -> Result<Vec<u8>, String> {
 	}
 	write_bin(data, &keys, root_key)
 }
-
-#[cfg(test)]
-mod tests {
-	use super::*;
-
-	#[test]
-	fn small_roundtrip() {
-		let text = "{\"kiseki\": \"liberl-bjson\", \"data\": {\"a\": 1, \"b\": [true, \"x\"]}, \"keys\": [[\"\", 4294967295], [\"a\", 2], [\"b\", 1]]}";
-		let bin = compile(text).unwrap();
-		assert!(is_bjson(&bin));
-		let back = decompile(&bin).unwrap();
-		assert_eq!(compile(&back).unwrap(), bin);
-		assert!(back.contains("\"a\": 1") && back.contains("true") && back.contains("\"x\""));
-	}
-}

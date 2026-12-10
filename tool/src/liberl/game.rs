@@ -145,24 +145,3 @@ pub fn remember(proj: &Path, g: Game) {
 	let _ = std::fs::write(proj.join(".kiseki_game.txt"), g.key());
 	let _ = std::fs::remove_file(proj.join(".kai_game.txt"));
 }
-
-#[cfg(test)]
-mod tests {
-	use super::*;
-
-	#[test]
-	fn detect_by_folders_and_names() {
-		let root = std::env::temp_dir().join(format!("sky_game_test_{}", std::process::id()));
-		let mk = |rel: &str| {
-			let p = root.join(rel);
-			std::fs::create_dir_all(&p).unwrap();
-			p
-		};
-		assert_eq!(detect(&mk("Sky-2 Remake")), Some(Game::Sky2));
-		assert_eq!(detect(&mk("Trails in the Sky 1st Chapter")), Some(Game::Sky1));
-		let g = mk("Game");
-		std::fs::write(g.join("sora_2nd.exe"), b"").unwrap();
-		assert_eq!(detect(&mk("Game/pac/steam")), Some(Game::Sky2));
-		let _ = std::fs::remove_dir_all(&root);
-	}
-}

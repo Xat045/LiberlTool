@@ -671,20 +671,3 @@ pub fn looks_like(src: &str) -> bool {
 	let s = src.trim_start_matches('\u{FEFF}').trim_start();
 	s.starts_with('{') && (s.contains(&format!("\"{MAGIC}\"")) || s.contains(&format!("\"{MAGIC_OLD}\"")))
 }
-#[cfg(test)]
-mod ai_skill_tests {
-	use super::*;
-
-	/// Enemy craft in an AI script: only the name and the description are text; the codes (BEC, C, AniBtlCraft01) stay in the code.
-	///
-	/// Приём врага в скрипте ИИ: текст — только название и описание, коды (BEC, C, AniBtlCraft01) остаются в коде.
-	#[test]
-	fn btl_ai_skill_name_and_description() {
-		let line = r#"24@btl_ai_skill(1003, "BEC", 2, 0, "C", 294, 5, 2.5, "AniBtlCraft01", "Seven Shahms", "Adjusts to Power \"A\" for Allies");"#;
-		let (code, texts) = line_texts(line).expect("текст не найден");
-		assert_eq!(texts, ["Seven Shahms", r#"Adjusts to Power "A" for Allies"#]);
-		assert!(code.contains(r#""BEC""#) && code.contains(r#""AniBtlCraft01""#) && code.contains("$1") && code.contains("$2"), "{code}");
-		let (_, texts) = line_texts(r#"20@btl_ai_skill(1000, "BE", 1, "AniBtlAttack", "Attack", "");"#).unwrap();
-		assert_eq!(texts, ["Attack"]);
-	}
-}

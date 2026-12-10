@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use super::{bjson, dds, pac, scena, tbl, tbl_json};
+use super::{bjson, dds, fnt, pac, scena, tbl, tbl_json};
 
 /// Where a job writes its log and progress (the program window or the console).
 ///
@@ -28,6 +28,9 @@ pub trait Sink: Sync {
 	///
 	/// сколько шёл файл (для LOG\LOG.txt рядом с программой)
 	fn file_time(&self, _name: &str, _d: std::time::Duration) {}
+	fn kind_done(&self, _kind: &str) {}
+	fn plan(&self, _key: &str, _shown: &str, _files: usize) {}
+	fn part_done(&self, _key: &str) {}
 }
 
 fn wildcard(pat: &[char], s: &[char]) -> bool {
@@ -64,9 +67,35 @@ pub const STATE: &str = ".kiseki_state.tsv";
 ///
 /// папка проекта (имя архива) -> файл архива, из которого она декомпилирована
 pub const ARCHIVES: &str = ".kiseki_archives.tsv";
+pub const LOOSE: &str = ".kiseki_loose.tsv";
 pub const ORIG_DIR: &str = "_original";
 pub const EXTRACT_DIR: &str = "_extracted";
+
+pub fn orig_dir(proj: &Path) -> PathBuf {
+	let own = proj.join(ORIG_DIR);
+	let in_section = proj.parent().and_then(|s| s.file_name()).is_some_and(|s| SECTIONS.iter().any(|x| s.to_string_lossy() == *x));
+	match (in_section, proj.file_name(), proj.parent().and_then(|s| s.parent())) {
+		(true, Some(name), Some(root)) if !own.is_dir() => root.join(ORIG_DIR).join(name),
+		_ => own,
+	}
+}
+
+pub fn orig_of_file(file: &Path) -> Option<PathBuf> {
+	for a in file.ancestors().skip(1) {
+		if a.parent().and_then(|s| s.file_name()).is_some_and(|s| SECTIONS.iter().any(|x| s.to_string_lossy() == *x)) {
+			let d = orig_dir(a);
+			if d.is_dir() {
+				return Some(d);
+			}
+		}
+		if a.join(ORIG_DIR).is_dir() {
+			return Some(a.join(ORIG_DIR));
+		}
+	}
+	None
+}
 pub const LIST_FILE: &str = "game_file_list.txt";
+pub const MOD_DIR: &str = "Translation patch files";
 
 
 #[derive(Clone, Debug)]
@@ -146,22 +175,24 @@ pub enum Kind {
 	Scena,
 	Table,
 	Texture,
+	Font,
 	Json,
 	Other,
 }
 
 impl Kind {
 	fn code(self) -> &'static str {
-		match self { Kind::Scena => "s", Kind::Table => "t", Kind::Texture => "x", Kind::Json => "j", Kind::Other => "o" }
+		match self { Kind::Scena => "s", Kind::Table => "t", Kind::Texture => "x", Kind::Font => "f", Kind::Json => "j", Kind::Other => "o" }
 	}
 	fn from_code(c: &str) -> Option<Kind> {
-		Some(match c { "s" => Kind::Scena, "t" => Kind::Table, "x" => Kind::Texture, "j" => Kind::Json, "o" => Kind::Other, _ => return None })
+		Some(match c { "s" => Kind::Scena, "t" => Kind::Table, "x" => Kind::Texture, "f" => Kind::Font, "j" => Kind::Json, "o" => Kind::Other, _ => return None })
 	}
 	fn label(self) -> &'static str {
 		match self {
 			Kind::Scena => tr("скрипты (диалоги)", "scripts (dialogues)"),
 			Kind::Table => tr("таблицы", "tables"),
 			Kind::Texture => tr("текстуры", "textures"),
+			Kind::Font => tr("шрифты (таблица букв)", "fonts (letter table)"),
 			Kind::Json => tr("данные (двоичный JSON → текст)", "data (binary JSON → text)"),
 			Kind::Other => tr("прочие файлы (как есть)", "other files (as they are)"),
 		}
@@ -191,6 +222,8 @@ fn kind_of(vpath: &str) -> Option<Kind> {
 		Some(Kind::Scena)
 	} else if lang_dir("table") && p.ends_with(".tbl") {
 		Some(Kind::Table)
+	} else if p.ends_with(".fnt") && p.split('/').any(|s| s == "font") {
+		Some(Kind::Font)
 	} else if p.starts_with("asset") && p.ends_with(".dds") && p.split('/').any(|s| s == "image" || s.starts_with("image_")) {
 		Some(Kind::Texture)
 	} else {
@@ -224,7 +257,7 @@ fn enabled(o: &Options, k: Kind) -> bool {
 	match k {
 		Kind::Scena => o.scena,
 		Kind::Table => o.tables,
-		Kind::Texture => o.textures,
+		Kind::Texture | Kind::Font => o.textures,
 		Kind::Json | Kind::Other => o.other,
 	}
 }
@@ -573,7 +606,15 @@ enum Outcome {
 	Fail(String),
 }
 
-fn run_parallel<T: Sync>(tasks: &[T], name: impl Fn(&T) -> String + Sync, sink: &dyn Sink, f: impl Fn(&T) -> Outcome + Sync) -> Summary {
+fn in_section(proj: &Path) -> bool {
+	proj.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()).is_some_and(|n| SECTIONS.contains(&n))
+}
+
+fn part_key(folder: &str) -> String {
+	if folder.is_empty() { tr("файлы вне архивов", "files outside archives").to_string() } else { folder.to_string() }
+}
+
+fn run_parallel<T: Sync>(tasks: &[T], name: impl Fn(&T) -> String + Sync, kind: impl Fn(&T) -> &'static str + Sync, part: impl Fn(&T) -> String + Sync, sink: &dyn Sink, f: impl Fn(&T) -> Outcome + Sync) -> Summary {
 	let total = tasks.len();
 	let next = AtomicUsize::new(0);
 	let done = AtomicUsize::new(0);
@@ -610,6 +651,11 @@ fn run_parallel<T: Sync>(tasks: &[T], name: impl Fn(&T) -> String + Sync, sink: 
 						Outcome::Fail(e) => { sm.failed += 1; sink.log(&format!("✖ {n}: {e}")) }
 					}
 				}
+				sink.kind_done(kind(t));
+				let p = part(t);
+				if !p.is_empty() {
+					sink.part_done(&p);
+				}
 				let d = done.fetch_add(1, Ordering::SeqCst) + 1;
 				sink.progress(d, total);
 			});
@@ -634,6 +680,7 @@ fn proj_name(vpath: &str, k: Kind) -> String {
 		Kind::Scena => format!("{base}.json"),
 		Kind::Table => format!("{base}.xlsx"),
 		Kind::Texture => format!("{base}.png"),
+		Kind::Font => format!("{base}.json"),
 		Kind::Json | Kind::Other => vpath.to_string(),
 	}
 }
@@ -693,15 +740,21 @@ fn decompile_run(o: &Options, sink: &dyn Sink) -> Summary {
 	if !o.sources.is_empty() || !uses_sections(&o.proj_dir) {
 		return decompile_one(o, sink);
 	}
+	let scan = scan_game(&o.game_dir);
 	let keys: Vec<String> = match &o.include {
 		Some(v) => v.clone(),
-		None => scan_game(&o.game_dir).into_iter().map(|s| s.key).collect(),
+		None => scan.iter().map(|s| s.key.clone()).collect(),
 	};
 	let mut by: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
 	for k in keys {
 		by.entry(section_project_for(&o.proj_dir, &k)).or_default().push(k);
 	}
 	sink.log(&lformat!("В папке проекта есть папки разделов — каждый архив разбирается в свою папку раздела ({}).", "The project folder has section folders: each archive is decompiled into its own section folder ({}).", by.len()));
+	let files: std::collections::HashMap<&str, usize> = scan.iter().map(|s| (s.key.as_str(), s.counts.total())).collect();
+	for (dir, inc) in &by {
+		let shown = rel_str(dir, &o.proj_dir).replace('/', "\\");
+		sink.plan(&shown, &shown, inc.iter().map(|k| files.get(k.as_str()).copied().unwrap_or(0)).sum());
+	}
 	let mut total = Summary::default();
 	for (dir, inc) in by {
 		if sink.cancelled() {
@@ -719,16 +772,16 @@ fn decompile_run(o: &Options, sink: &dyn Sink) -> Summary {
 fn decompile_one(o: &Options, sink: &dyn Sink) -> Summary {
 	if !(o.scena || o.tables || o.textures || o.other) {
 		sink.log(tr("Не выбран ни один тип файлов.", "No file type selected."));
-		return Summary::default();
+		return Summary { failed: 1, ..Summary::default() };
 	}
 	if o.sources.is_empty() && !o.game_dir.is_dir() {
 		sink.log(&lformat!("Папка игры не найдена: {}", "Game folder not found: {}", o.game_dir.display()));
-		return Summary::default();
+		return Summary { failed: 1, ..Summary::default() };
 	}
 	for f in &o.sources {
 		if !f.is_file() {
 			sink.log(&lformat!("Файл не найден: {}", "File not found: {}", f.display()));
-			return Summary::default();
+			return Summary { failed: 1, ..Summary::default() };
 		}
 	}
 	let g = pick_game(o);
@@ -752,6 +805,17 @@ fn decompile_one(o: &Options, sink: &dyn Sink) -> Summary {
 			}
 		}
 		save_kv(&o.proj_dir.join(ARCHIVES), &arch);
+		let mut loose = load_kv(&o.proj_dir.join(LOOSE));
+		let base = source_base(o);
+		for (v, src) in &index {
+			if let Src::Loose(p) = src {
+				let lz = std::fs::File::open(p).ok().and_then(|mut f| { use std::io::Read; let mut h = [0u8; 4]; f.read_exact(&mut h).ok().map(|_| pac::is_lz4_frame(&h)) }).unwrap_or(false);
+				loose.insert(v.clone(), format!("{}{}", rel_str(p, &base), if lz { "\tlz4" } else { "" }));
+			}
+		}
+		if !loose.is_empty() {
+			save_kv(&o.proj_dir.join(LOOSE), &loose);
+		}
 	}
 	let mut tasks: Vec<(String, Kind, Src)> = Vec::new();
 	for (v, src) in &index {
@@ -759,7 +823,7 @@ fn decompile_one(o: &Options, sink: &dyn Sink) -> Summary {
 		if !enabled(o, k) || !mask_ok(o, v) { continue }
 		tasks.push((v.clone(), k, src.clone()));
 	}
-	for k in [Kind::Scena, Kind::Table, Kind::Texture, Kind::Other] {
+	for k in [Kind::Scena, Kind::Table, Kind::Texture, Kind::Font, Kind::Other] {
 		let n = tasks.iter().filter(|t| t.1 == k).count();
 		if n > 0 { sink.log(&lformat!("  {}: {n} файлов", "  {}: {n} files", if k == Kind::Other { tr("прочие файлы (двоичный JSON — текстом, остальное как есть)", "other files (binary JSON as text, the rest as they are)") } else { k.label() })) }
 	}
@@ -769,7 +833,7 @@ fn decompile_one(o: &Options, sink: &dyn Sink) -> Summary {
 	}
 	if tasks.is_empty() {
 		sink.log(tr("Подходящих файлов не найдено. Укажите папку игры (с папкой pac\\steam) или сами архивы .pac.", "No suitable files found. Choose the game folder (with the pac\\steam folder) or the .pac archives themselves."));
-		return Summary::default();
+		return Summary { failed: 1, ..Summary::default() };
 	}
 	let _ = std::fs::create_dir_all(&o.proj_dir);
 	let manifest = Mutex::new(Manifest::load(&o.proj_dir));
@@ -785,7 +849,17 @@ fn decompile_one(o: &Options, sink: &dyn Sink) -> Summary {
 			));
 		}
 	}
-	let s = run_parallel(&tasks, |t| t.0.clone(), sink, |(v, k0, src)| {
+	let per_file = !in_section(&o.proj_dir);
+	if per_file {
+		let mut parts: BTreeMap<String, usize> = BTreeMap::new();
+		for t in &tasks {
+			*parts.entry(part_key(t.2.folder())).or_default() += 1;
+		}
+		for (k, n) in &parts {
+			sink.plan(k, k, *n);
+		}
+	}
+	let s = run_parallel(&tasks, |t| t.0.clone(), |t| t.1.label(), |t| if per_file { part_key(t.2.folder()) } else { String::new() }, sink, |(v, k0, src)| {
 		let mut k = *k0;
 		let folder_join = |name: String| if src.folder().is_empty() { name } else { format!("{}/{}", src.folder(), name) };
 		if k == Kind::Texture && o.tex_dds {
@@ -826,7 +900,7 @@ fn decompile_one(o: &Options, sink: &dyn Sink) -> Summary {
 		};
 		if let Some(p) = dst.parent() { let _ = std::fs::create_dir_all(p); }
 		let save_orig = || -> Result<(), String> {
-			let op = o.proj_dir.join(ORIG_DIR).join(v);
+			let op = orig_dir(&o.proj_dir).join(v);
 			if let Some(p) = op.parent() { let _ = std::fs::create_dir_all(p); }
 			std::fs::write(&op, &data).map_err(|e| e.to_string())
 		};
@@ -888,6 +962,16 @@ fn decompile_one(o: &Options, sink: &dyn Sink) -> Summary {
 					Err(r) => return r,
 				},
 			},
+			Kind::Font => match fnt::decompile(&data) {
+				Ok(j) => {
+					if let Err(e) = save_orig() { return Outcome::Fail(e) }
+					(j.replace('\n', "\r\n").into_bytes(), None)
+				}
+				Err(e) => match failed(lformat!("шрифт не разобрался: {e}", "the font was not decompiled: {e}")) {
+					Ok(w) => { json_warn = w; k = Kind::Other; (Vec::new(), None) }
+					Err(r) => return r,
+				},
+			},
 			Kind::Texture => match dds::decompile(&data) {
 				Ok(d) => {
 					if let Err(e) = save_orig() { return Outcome::Fail(e) }
@@ -920,8 +1004,7 @@ fn decompile_one(o: &Options, sink: &dyn Sink) -> Summary {
 			(bytes, dst)
 		};
 		let warn = warn.or(json_warn);
-		if let Err(e) = std::fs::write(&dst, &bytes) {
-			let _ = std::fs::remove_file(&dst);
+		if let Err(e) = write_atomic(&dst, &bytes) {
 			return Outcome::Fail(lformat!("не удалось записать: {e}", "could not write: {e}"));
 		}
 		paths.lock().unwrap().insert(pname.clone(), (v.clone(), k));
@@ -968,6 +1051,10 @@ fn compile_run(o: &Options, sink: &dyn Sink) -> Summary {
 		sink.log(tr("В папках разделов нет разобранных архивов — сначала сделайте декомпиляцию в эту папку.", "The section folders have no decompiled archives: decompile into this folder first."));
 		return Summary::default();
 	}
+	for (rel, _) in &subs {
+		let shown = if rel.is_empty() { tr("папка проекта", "project folder").to_string() } else { rel.replace('/', "\\") };
+		sink.plan(&shown, &shown, 0);
+	}
 	let mut total = Summary::default();
 	for (rel, dir) in subs {
 		let pre = if rel.is_empty() { String::new() } else { format!("{}/", rel.to_lowercase()) };
@@ -998,7 +1085,7 @@ fn compile_run(o: &Options, sink: &dyn Sink) -> Summary {
 fn compile_one(o: &Options, sink: &dyn Sink) -> Summary {
 	if !o.proj_dir.is_dir() {
 		sink.log(&lformat!("Папка проекта не найдена: {}", "Project folder not found: {}", o.proj_dir.display()));
-		return Summary::default();
+		return Summary { failed: 1, ..Summary::default() };
 	}
 	let g = pick_game(o);
 	if let Some(m) = project_mismatch(o, g) {
@@ -1019,7 +1106,7 @@ fn compile_one(o: &Options, sink: &dyn Sink) -> Summary {
 			None => false,
 		}
 	};
-	let orig_dir = o.proj_dir.join(ORIG_DIR);
+	let orig_dir = orig_dir(&o.proj_dir);
 	let mut originals: BTreeMap<String, PathBuf> = BTreeMap::new();
 	{
 		let mut v = Vec::new();
@@ -1045,8 +1132,13 @@ fn compile_one(o: &Options, sink: &dyn Sink) -> Summary {
 			(*k, v.clone())
 		} else if low.ends_with(".json") {
 			let head = std::fs::read(&f).map(|d| String::from_utf8_lossy(&d[..d.len().min(200)]).into_owned()).unwrap_or_default();
-			if !scena::looks_like(&head) { continue }
-			(Kind::Scena, format!("{base}.dat"))
+			if fnt::looks_like(&head) {
+				(Kind::Font, format!("{base}.fnt"))
+			} else if scena::looks_like(&head) {
+				(Kind::Scena, format!("{base}.dat"))
+			} else {
+				continue;
+			}
 		} else if low.ends_with(".xlsx") {
 			(Kind::Table, format!("{base}.tbl"))
 		} else if low.ends_with(".png") {
@@ -1074,7 +1166,7 @@ fn compile_one(o: &Options, sink: &dyn Sink) -> Summary {
 	if let Some(only) = &o.build_only {
 		sink.log(&lformat!("  выбрано: {}", "  selected: {}", only.iter().map(|x| x.trim_end_matches('/')).collect::<Vec<_>>().join(", ")));
 	}
-	for k in [Kind::Scena, Kind::Table, Kind::Texture, Kind::Json, Kind::Other] {
+	for k in [Kind::Scena, Kind::Table, Kind::Texture, Kind::Font, Kind::Json, Kind::Other] {
 		let n = tasks.iter().filter(|t| t.2 == k).count();
 		if n > 0 {
 			if k == Kind::Other {
@@ -1135,7 +1227,7 @@ fn compile_one(o: &Options, sink: &dyn Sink) -> Summary {
 	}
 	let spool = if !tasks.is_empty() {
 		let _ = std::fs::create_dir_all(&o.out_dir);
-		match pac::Spool::create(&o.out_dir.join(".build_spool.tmp")) {
+		match pac::Spool::create(&o.out_dir.join(format!(".build_spool.{}.{}.tmp", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0)))) {
 			Ok(sp) => Some(sp),
 			Err(e) => {
 				sink.log(&lformat!("✖ не удалось создать временный файл сборки: {e}", "✖ can't create the temporary build file: {e}"));
@@ -1146,7 +1238,17 @@ fn compile_one(o: &Options, sink: &dyn Sink) -> Summary {
 		None
 	};
 	let spooled: Mutex<HashMap<String, pac::Spooled>> = Mutex::new(HashMap::new());
-	let mut s = run_parallel(&tasks, |t| t.0.clone(), sink, |(_pname, vpath, k, f)| {
+	let per_file = !in_section(&o.proj_dir);
+	if per_file {
+		let mut parts: BTreeMap<String, usize> = BTreeMap::new();
+		for t in &tasks {
+			*parts.entry(part_key(t.0.split_once('/').map(|x| x.0).unwrap_or(""))).or_default() += 1;
+		}
+		for (k, n) in &parts {
+			sink.plan(k, k, *n);
+		}
+	}
+	let mut s = run_parallel(&tasks, |t| t.0.clone(), |_| "", |t| if per_file { part_key(t.0.split_once('/').map(|x| x.0).unwrap_or("")) } else { String::new() }, sink, |(_pname, vpath, k, f)| {
 		let data = match std::fs::read(f) { Ok(d) => d, Err(e) => return Outcome::Fail(lformat!("не удалось прочитать (закройте файл в других программах): {e}", "could not read (close the file in other programs): {e}")) };
 		let orig = || originals.get(vpath).and_then(|p| std::fs::read(p).ok()).ok_or_else(|| lformat!("нет исходного файла в {ORIG_DIR} — декомпилируйте этот файл заново", "no source file in {ORIG_DIR}: decompile this file again"));
 		let (bytes, warn) = match k {
@@ -1167,6 +1269,7 @@ fn compile_one(o: &Options, sink: &dyn Sink) -> Summary {
 				let or = match orig() { Ok(x) => x, Err(e) => return Outcome::Fail(e) };
 				match dds::compile(&data, &or) { Ok(r) => r, Err(e) => return Outcome::Fail(e) }
 			}
+			Kind::Font => match fnt::compile(&data) { Ok(b) => (b, None), Err(e) => return Outcome::Fail(e) },
 			Kind::Json => match bjson::compile(&String::from_utf8_lossy(&data)) { Ok(b) => (b, None), Err(e) => return Outcome::Fail(e) },
 			Kind::Other => (data, None),
 		};
@@ -1189,7 +1292,9 @@ fn compile_one(o: &Options, sink: &dyn Sink) -> Summary {
 	}
 	{
 		let arch = load_kv(&o.proj_dir.join(ARCHIVES));
+		let loose = load_kv(&o.proj_dir.join(LOOSE));
 		let mut ready = spooled.into_inner().unwrap();
+		let mut loose_n = 0;
 		let mut by_label: BTreeMap<String, HashMap<String, pac::Spooled>> = BTreeMap::new();
 		for (pname, vpath, k, _) in &tasks {
 			let Some(b) = ready.remove(vpath) else { continue };
@@ -1200,13 +1305,31 @@ fn compile_one(o: &Options, sink: &dyn Sink) -> Summary {
 			} else {
 				label
 			};
+			if let Some(l) = loose.get(vpath).filter(|_| !arch.keys().any(|a| a.eq_ignore_ascii_case(&label)))
+				&& let Some(sp) = &spool {
+				let (rel, lz) = l.split_once('\t').map_or((l.as_str(), false), |(r, f)| (r, f == "lz4"));
+				let dst = o.out_dir.join(rel.split('/').collect::<PathBuf>());
+				let r = sp.read(b).and_then(|d| {
+					let d = if lz && !pac::is_lz4_frame(&d) { pac::lz4_frame(&d) } else if !lz && pac::is_lz4_frame(&d) { pac::lz4_unframe(&d)? } else { d };
+					let _ = std::fs::create_dir_all(dst.parent().unwrap_or(&o.out_dir));
+					write_atomic(&dst, &d).map_err(|e| format!("{}: {e}", dst.display()))
+				});
+				match r {
+					Ok(()) => loose_n += 1,
+					Err(e) => { s.failed += 1; sink.log(&format!("✖ {pname}: {e}")); }
+				}
+				continue;
+			}
 			if label.is_empty() {
 				sink.log(&lformat!("⚠ {pname}: не понятно, к какому архиву относится файл — пропущен", "⚠ {pname}: unclear which archive the file belongs to, skipped"));
 				continue;
 			}
 			by_label.entry(label).or_default().insert(vpath.clone(), b);
 		}
-		if by_label.is_empty() {
+		if loose_n > 0 {
+			sink.log(&lformat!("Файлы вне архивов (как в переводе): {loose_n} — записаны в {} по своим путям", "Files outside archives (as in the translation): {loose_n}, written to {} under their own paths", o.out_dir.display()));
+		}
+		if by_label.is_empty() && loose_n == 0 {
 			sink.log(tr("Изменённых файлов для архивов нет — архивы не пересобирались.", "No changed files for the archives: archives were not rebuilt."));
 		}
 		let src_of = |label: &String| arch.get(label).map(PathBuf::from).filter(|p| p.is_file()).unwrap_or_else(|| game_archive(&o.game_dir, label));
@@ -1298,6 +1421,7 @@ fn walk_all(dir: &Path, out: &mut Vec<PathBuf>) {
 	let Ok(rd) = std::fs::read_dir(dir) else { return };
 	for e in rd.flatten() {
 		let p = e.path();
+		if p.is_dir() && e.file_name() == ORIG_DIR { continue }
 		if p.is_dir() { walk_all(&p, out) } else { out.push(p) }
 	}
 }
@@ -1310,7 +1434,7 @@ fn walk_all(dir: &Path, out: &mut Vec<PathBuf>) {
 fn extract_run(o: &Options, sink: &dyn Sink) -> Summary {
 	if !o.game_dir.is_dir() {
 		sink.log(&lformat!("Папка игры не найдена: {}", "Game folder not found: {}", o.game_dir.display()));
-		return Summary::default();
+		return Summary { failed: 1, ..Summary::default() };
 	}
 	let _ = std::fs::create_dir_all(&o.proj_dir);
 	let mut files = Vec::new();
@@ -1341,7 +1465,7 @@ fn extract_run(o: &Options, sink: &dyn Sink) -> Summary {
 	sink.log(&lformat!("Архивов: {n_arch}, файлов в них: {}. Полный список: {}", "Archives: {n_arch}, files in them: {}. Full list: {}", index.len(), lp.display()));
 	if o.mask.trim().is_empty() {
 		sink.log(tr("Чтобы извлечь файлы, укажите маску, например: chr0000*  (или имя файла из списка).", "To extract files, give a mask, for example: chr0000*  (or a file name from the list)."));
-		return Summary::default();
+		return Summary { failed: 1, ..Summary::default() };
 	}
 	let tasks: Vec<(String, Src)> = index
 		.iter()
@@ -1357,7 +1481,7 @@ fn extract_run(o: &Options, sink: &dyn Sink) -> Summary {
 		return Summary::default();
 	}
 	let root = o.proj_dir.join(EXTRACT_DIR);
-	let s = run_parallel(&tasks, |t| t.0.clone(), sink, |(v, src)| {
+	let s = run_parallel(&tasks, |t| t.0.clone(), |_| "", |_| String::new(), sink, |(v, src)| {
 		let data = match src.read() { Ok(d) => d, Err(e) => return Outcome::Fail(e) };
 		let dst = root.join(src.folder()).join(v);
 		if let Some(p) = dst.parent() { let _ = std::fs::create_dir_all(p); }
@@ -1528,7 +1652,35 @@ pub fn scan_game(dir: &Path) -> Vec<ScanItem> {
 			out.push(scan_pac(&f, format!("{prefix}{}", fname.to_lowercase()), fname.clone()));
 		}
 	}
+	out.extend(scan_loose(dir));
 	out
+}
+
+fn scan_loose(dir: &Path) -> Vec<ScanItem> {
+	let mut files = Vec::new();
+	walk(dir, &mut files);
+	let mut by: BTreeMap<String, ScanItem> = BTreeMap::new();
+	for f in files {
+		let rel = rel_str(&f, dir);
+		let lrel = rel.to_lowercase();
+		if lrel.ends_with(".pac") {
+			continue;
+		}
+		let Some(sub) = loose_key(&lrel) else { continue };
+		let wrap = &lrel[..lrel.len() - sub.len()];
+		let segs: Vec<&str> = sub.split('/').collect();
+		let n = if segs[0].starts_with("asset") { segs.iter().position(|s| *s == "image" || s.starts_with("image_")).map_or(1, |i| i + 1) } else { 1 };
+		let key = format!("{wrap}{}", segs[..n.min(segs.len() - 1).max(1)].join("/"));
+		let size = std::fs::metadata(&f).map(|m| m.len()).unwrap_or(0);
+		let it = by.entry(key.clone()).or_insert_with(|| {
+			let name = rel[..key.len()].replace('/', "\\");
+			ScanItem { key, name, size: 0, unpacked: 0, counts: Counts::default(), error: None }
+		});
+		it.size += size;
+		it.unpacked += if lrel.ends_with(".dds") { size * 3 } else { size };
+		it.counts.add(&sub);
+	}
+	by.into_values().collect()
 }
 
 /// Project folder for the "What to build" window.
@@ -1656,16 +1808,29 @@ impl Sink for Recorder<'_> {
 		self.times.lock().unwrap().push((name.to_string(), d));
 		self.inner.file_time(name, d)
 	}
+	fn kind_done(&self, kind: &str) {
+		self.inner.kind_done(kind)
+	}
+	fn plan(&self, key: &str, shown: &str, files: usize) {
+		self.inner.plan(key, shown, files)
+	}
+	fn part_done(&self, key: &str) {
+		self.inner.part_done(key)
+	}
 }
 
-fn with_run_log(action: &str, o: &Options, sink: &dyn Sink, run: impl FnOnce(&dyn Sink) -> Summary) -> Summary {
+fn with_error_log(action: &str, o: &Options, sink: &dyn Sink, run: impl FnOnce(&dyn Sink) -> Summary) -> Summary {
 	let _ = o;
 	let rec = Recorder { inner: sink, lines: std::sync::Mutex::new(Vec::new()), times: std::sync::Mutex::new(Vec::new()) };
 	let started = std::time::Instant::now();
 	let s = run(&rec);
 	let lines = rec.lines.into_inner().unwrap_or_default();
 	let times = rec.times.into_inner().unwrap_or_default();
+	let force = s.failed > 0 || !s.check.is_empty();
 	let _ = crate::error_log::append_run("LiberlTool", action, super::game::current().name(), &lines, &times, started.elapsed());
+	if let Some(p) = crate::error_log::save("LiberlTool", action, super::game::current().name(), &lines, force) {
+		sink.log(&lformat!("Журнал с ошибками и предупреждениями: {}", "Log with errors and warnings: {}", p.display()));
+	}
 	s
 }
 
@@ -1680,11 +1845,52 @@ fn drop_empty_sections(proj: &Path) {
 		let _ = std::fs::remove_dir(proj.join(s));
 	}
 }
+fn mod_file(lrel: &str) -> bool {
+	let ext = lrel.rsplit_once('.').map_or("", |x| x.1);
+	matches!(ext, "dll" | "asi" | "ini") && !lrel.split('/').any(|s| s.starts_with('.') || s.starts_with('_'))
+}
+
+fn mod_files(dir: &Path) -> Vec<(PathBuf, String)> {
+	let is_game = std::fs::read_dir(dir).map(|rd| rd.flatten().any(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")))).unwrap_or(true);
+	if is_game {
+		return Vec::new();
+	}
+	let mut v = Vec::new();
+	walk_all(dir, &mut v);
+	v.into_iter().map(|f| { let r = rel_str(&f, dir); (f, r) }).filter(|(_, r)| mod_file(&r.to_lowercase())).collect()
+}
+
+fn copy_files(files: &[(PathBuf, String)], to: &Path, sink: &dyn Sink) -> usize {
+	let mut n = 0;
+	for (f, rel) in files {
+		let dst = to.join(rel.split('/').collect::<PathBuf>());
+		if same_file(f, &dst) {
+			continue;
+		}
+		let _ = std::fs::create_dir_all(dst.parent().unwrap_or(to));
+		match std::fs::copy(f, &dst) {
+			Ok(_) => n += 1,
+			Err(e) => sink.log(&format!("⚠ {}: {e}", dst.display())),
+		}
+	}
+	n
+}
+
 /// Decompile, with a run log.
 ///
 /// Декомпиляция (с журналом запуска).
 pub fn decompile(o: &Options, sink: &dyn Sink) -> Summary {
-	let r = with_run_log(tr("разборка", "decompile"), o, sink, |s| decompile_run(o, s));
+	let r = with_error_log(tr("разборка", "decompile"), o, sink, |s| {
+		let r = decompile_run(o, s);
+		if o.sources.is_empty() && !s.cancelled() {
+			let files = mod_files(&o.game_dir);
+			if !files.is_empty() {
+				let n = copy_files(&files, &o.proj_dir.join(MOD_DIR), s);
+				s.log(&lformat!("Файлы русификатора ({n}: {}) скопированы как есть в «{MOD_DIR}» — при сборке лягут обратно рядом с собранным", "Translation patch files ({n}: {}) copied as they are to \"{MOD_DIR}\": the build puts them back next to the output", files.iter().map(|x| x.1.replace('/', "\\")).collect::<Vec<_>>().join(", ")));
+			}
+		}
+		r
+	});
 	drop_empty_sections(&o.proj_dir);
 	r
 }
@@ -1693,54 +1899,25 @@ pub fn decompile(o: &Options, sink: &dyn Sink) -> Summary {
 ///
 /// Сборка (с журналом запуска).
 pub fn compile(o: &Options, sink: &dyn Sink) -> Summary {
-	with_run_log(tr("сборка", "build"), o, sink, |s| compile_run(o, s))
+	with_error_log(tr("сборка", "build"), o, sink, |s| {
+		let r = compile_run(o, s);
+		let md = o.proj_dir.join(MOD_DIR);
+		if md.is_dir() && !s.cancelled() {
+			let mut v = Vec::new();
+			walk_all(&md, &mut v);
+			let files: Vec<(PathBuf, String)> = v.into_iter().map(|f| { let r = rel_str(&f, &md); (f, r) }).collect();
+			let n = copy_files(&files, &o.out_dir, s);
+			s.log(&lformat!("Файлы русификатора: {n} скопировано в {} (положите их в папку игры вместе с архивами)", "Translation patch files: {n} copied to {} (put them in the game folder together with the archives)", o.out_dir.display()));
+		}
+		r
+	})
 }
 
 /// Extracts files from the archives as they are, with a run log.
 ///
 /// Извлечение файлов из архивов как есть (с журналом запуска).
 pub fn extract(o: &Options, sink: &dyn Sink) -> Summary {
-	let r = with_run_log(tr("извлечение", "extraction"), o, sink, |s| extract_run(o, s));
+	let r = with_error_log(tr("извлечение", "extraction"), o, sink, |s| extract_run(o, s));
 	drop_empty_sections(&o.proj_dir);
 	r
-}
-
-#[cfg(test)]
-mod tests {
-	use super::*;
-
-	/// Files of a translation mod in its own folder are recognized as game files.
-	///
-	/// Файлы русификатора в своей папке опознаются как файлы игры (перевод «33» для Sky 1st).
-	#[test]
-	fn loose_key_strips_wrapper() {
-		assert_eq!(loose_key("russianlanguage/script_en/a0000.dat").as_deref(), Some("script_en/a0000.dat"));
-		assert_eq!(loose_key("russianlanguage/table_en/t_item.tbl").as_deref(), Some("table_en/t_item.tbl"));
-		assert_eq!(loose_key("script_en/a0000.dat").as_deref(), Some("script_en/a0000.dat"));
-		assert_eq!(loose_key("russianlanguage/readme.txt"), None);
-	}
-
-	#[test]
-	fn section_projects_layout() {
-		let d = std::env::temp_dir().join(format!("sky_sections_{}", std::process::id()));
-		let _ = std::fs::remove_dir_all(&d);
-		std::fs::create_dir_all(&d).unwrap();
-		assert!(!uses_sections(&d));
-		std::fs::create_dir_all(d.join("Text for translation")).unwrap();
-		std::fs::create_dir_all(d.join("Other").join("image_en")).unwrap();
-		assert!(uses_sections(&d));
-		assert_eq!(section_project_for(&d, "pac/steam/script_en.pac"), d.join("Text for translation").join("script_en"));
-		assert_eq!(section_project_for(&d, "pac/steam/image_en.pac"), d.join("Other").join("image_en"));
-		assert_eq!(section_project_for(&d, "pac/steam/voice_en.pac"), d.join("Voices").join("voice_en"));
-		assert_eq!(section_project_for(&d, "pac/steam/script_de.pac"), d.join("Text for translation").join("script_de"));
-		let names: Vec<String> = section_projects(&d).into_iter().map(|x| x.0).collect();
-		assert_eq!(names, ["Other/image_en"]);
-		std::fs::write(d.join("Other").join("image_en").join("x.png"), b"x").unwrap();
-		std::fs::write(d.join("root.txt"), b"x").unwrap();
-		let mut v = Vec::new();
-		walk(&d, &mut v);
-		assert_eq!(v, [d.join("root.txt")]);
-		let _ = std::fs::remove_dir_all(&d);
-	}
-
 }

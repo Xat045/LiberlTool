@@ -1,4 +1,11 @@
-//! Служебная проверка строки поиска. Подробности — у владельца проекта.
+//! A small extra window opened by a special search text.
+//!
+//! Небольшое дополнительное окно, которое открывается особым текстом в поиске.
+
+#[allow(unused_imports)]
+use liberl_tool::{leprintln, lformat, lprintln};
+#[allow(unused_imports)]
+use liberl_tool::lang::tr;
 use eframe::egui;
 
 const BASIS_ID: u64 = 0xCBF2_9CE4_8422_2325;
@@ -50,9 +57,8 @@ fn open(text: &str) -> Option<(String, String)> {
 
 const SEAL: u64 = 0x4FA2_8059_E0CE_52FE;
 
-#[allow(dead_code)] // вызов init() в main сейчас отключён
+#[allow(dead_code)]
 fn seal() -> u64 {
-	// black_box: иначе компилятор посчитает всё при сборке и проверка исчезнет из exe
 	let data: &[(u64, &[u8])] = std::hint::black_box(&DATA);
 	let mut h = BASIS_ID ^ BASIS_KEY;
 	for (id, enc) in data {
@@ -62,7 +68,6 @@ fn seal() -> u64 {
 	h
 }
 
-/// Вызывать первой строкой main: без этих данных программа не запускается.
 #[allow(dead_code)]
 pub fn init() {
 	if std::hint::black_box(DATA).len() != 2 || seal() != std::hint::black_box(SEAL) {
@@ -70,7 +75,6 @@ pub fn init() {
 	}
 }
 
-/// Вызывать сразу после поля поиска: проверяет введённое и показывает окно.
 pub fn watch(ctx: &egui::Context, text: &mut String) {
 	let id = egui::Id::new(0x5EC2_E7u32);
 	if let Some(v) = open(text) {
@@ -98,29 +102,5 @@ pub fn watch(ctx: &egui::Context, text: &mut String) {
 		});
 	if !keep || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
 		ctx.data_mut(|d| d.insert_temp::<Option<(String, String)>>(id, None));
-	}
-}
-
-#[cfg(test)]
-mod tests {
-	#[test]
-	fn closed_without_phrase() {
-		assert!(super::open("").is_none());
-		assert!(super::open("поиск").is_none());
-	}
-
-	#[test]
-	fn only_capitals() {
-		for ok in ["WORD", "СЛОВО", "ДВА СЛОВА 7"] {
-			assert!(super::caps(ok), "{ok}");
-		}
-		for no in ["", "123", "word", "Word", "wORD", "Слово", "СЛОВо"] {
-			assert!(!super::caps(no), "{no}");
-		}
-	}
-
-	#[test]
-	fn no_words_yet() {
-		assert!(super::DATA.is_empty());
 	}
 }

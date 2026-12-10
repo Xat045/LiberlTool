@@ -23,9 +23,8 @@
 
 #[allow(unused_imports)]
 use liberl_tool::{leprintln, lformat, lprintln};
-#[allow(unused_imports)]
-use liberl_tool::lang::tr;
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions};
+use crate::gui_common::tr;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
@@ -63,7 +62,7 @@ pub fn code_label(n: u32) -> String {
 ///
 /// Названия устройств: пять наборов icons_button.png и клавиатура.
 pub fn devices() -> [&'static str; 6] {
-	sky_devices()
+	sky_devices().map(crate::gui_common::trc)
 }
 
 pub fn pad_table() -> Vec<(&'static str, &'static str)> {
@@ -219,7 +218,7 @@ impl Buttons {
 		let d = icons_root().join(&dir);
 		let in_pack = pack::has_game(&dir);
 		let missing = !in_pack && !d.is_dir();
-		let no_icons = lformat!("Нет файла «{}» рядом с программой — распакуйте архив Сверки целиком.", "The file \'{}\' is not next to the program: unpack the whole LiberlCompare archive.", pack::FILE);
+		let no_icons = trf!("Нет файла «{}» рядом с программой — распакуйте архив Сверки целиком.", "There is no “{}” file next to the program — unpack the whole Compare archive.", pack::FILE);
 
 		let file = |name: &str| -> Option<image::RgbaImage> {
 			let b = if in_pack { pack::get(name)? } else { std::fs::read(icons_root().join(name)).ok()? };
@@ -231,7 +230,7 @@ impl Buttons {
 		self.status = if missing {
 			no_icons
 		} else {
-			lformat!("icons.png (предметы, статусы, «!») — {} · icons_button.png (кнопки и клавиши) — {}", "icons.png (items, statuses, \'!\'): {} · icons_button.png (buttons and keys): {}", yes(self.icons.is_some()), yes(self.prompts.is_some()))
+			trf!("icons.png (предметы, статусы, «!») — {} · icons_button.png (кнопки и клавиши) — {}", "icons.png (items, statuses, “!”) — {} · icons_button.png (buttons and keys) — {}", yes(self.icons.is_some()), yes(self.prompts.is_some()))
 		};
 	}
 	/// Whether the code will be drawn as an icon (otherwise as a framed number).
@@ -450,7 +449,7 @@ impl Buttons {
 		if self.device == 5 {
 			self.kb_of(n)
 		} else {
-			self.pad_of(n).map(|k| split_combo(&k).iter().map(|p| pad_table().iter().find(|x| x.0 == p).map(|x| x.1.to_string()).unwrap_or(p.clone())).collect::<Vec<_>>().join("+"))
+			self.pad_of(n).map(|k| split_combo(&k).iter().map(|p| pad_table().iter().find(|x| x.0 == p).map(|x| crate::gui_common::trc(x.1).to_string()).unwrap_or(p.clone())).collect::<Vec<_>>().join("+"))
 		}
 	}
 }
@@ -691,16 +690,16 @@ pub(crate) fn action_name_sky(n: u32) -> Option<&'static str> {
 		904 => tr("атака ремеслом", "craft attack"),
 		905 => "Combo Attack (1st) / Brave Rush (2nd)",
 		906 => tr("рывок", "dash"),
-		907 => tr("сменить лидера", "change leader"),
+		907 => tr("сменить лидера", "switch leader"),
 		908 => tr("сменить тактику", "change tactics"),
 		913 => tr("сбросить камеру", "reset camera"),
-		914 => tr("захват цели", "target lock"),
+		914 => tr("захват цели", "lock on"),
 		916 => tr("журнал", "log"),
 		917 => tr("карта", "map"),
 		918 => tr("быстрый доступ: предметы", "quick access: items"),
 		919 => tr("быстрый доступ: искусства", "quick access: arts"),
 		1021 => tr("движение", "movement"),
-		1022 => tr("камера / смена цели", "camera / change target"),
+		1022 => tr("камера / смена цели", "camera / switch target"),
 		1500 => tr("движение вперёд", "move forward"),
 		1501 => tr("движение назад", "move back"),
 		1502 => tr("движение вправо", "move right"),
@@ -744,20 +743,20 @@ pub(crate) fn action_name_sky(n: u32) -> Option<&'static str> {
 		1540 => tr("блокнот: книги", "notebook: books"),
 		1541 => tr("блокнот: главный (задания)", "notebook: main (quests)"),
 		1542 => tr("взаимодействие / магазин", "interact / shop"),
-		1543 => tr("ускоренный режим", "high-speed mode"),
-		1544 => tr("автопрокрутка текста", "auto-advance text"),
+		1543 => tr("ускоренный режим", "fast mode"),
+		1544 => tr("автопрокрутка текста", "auto-scroll text"),
 		1545 => tr("скрыть окно текста", "hide the text window"),
 		1546 => tr("пропуск сцены / пауза", "skip scene / pause"),
 		1547 => tr("бой: обычная атака", "battle: normal attack"),
 		1548 => tr("бой: отступление (удерживать)", "battle: escape (hold)"),
-		1549 => tr("бой: защита", "battle: guard"),
-		1550 => tr("Brave: Chase (добивание)", "Brave: Chase (finisher)"),
+		1549 => tr("бой: защита", "battle: defend"),
+		1550 => tr("Brave: Chase (добивание)", "Brave: Chase (finishing blow)"),
 		1551 => tr("Brave: Rush (связка)", "Brave: Rush (combo)"),
 		1552 => "Brave: Burst",
 		1553 => tr("действие меню 1", "menu action 1"),
 		1554 => tr("действие меню 2", "menu action 2"),
 		1555 => tr("действие меню 3", "menu action 3"),
-		1556 => tr("действие меню 4 (2nd: сменить обложку орбмента)", "menu action 4 (2nd: change the orbment cover)"),
+		1556 => tr("действие меню 4 (2nd: сменить обложку орбмента)", "menu action 4 (2nd: change orbment cover)"),
 		1557 => tr("шаг", "walk"),
 		1558 => tr("приблизить", "zoom in"),
 		1559 => tr("отдалить", "zoom out"),
@@ -779,8 +778,8 @@ pub(crate) fn action_name_sky(n: u32) -> Option<&'static str> {
 		1575 => tr("просмотр: наклон влево", "viewer: tilt left"),
 		1576 => tr("просмотр: наклон вправо", "viewer: tilt right"),
 		1577 => tr("просмотр: сброс наклона", "viewer: reset tilt"),
-		1578 => tr("просмотр: камера выше", "viewer: camera higher"),
-		1579 => tr("просмотр: камера ниже", "viewer: camera lower"),
+		1578 => tr("просмотр: камера выше", "viewer: camera up"),
+		1579 => tr("просмотр: камера ниже", "viewer: camera down"),
 		1580 => tr("просмотр: повернуть персонажа влево", "viewer: turn the character left"),
 		1581 => tr("просмотр: повернуть персонажа вправо", "viewer: turn the character right"),
 		1606 => tr("рыбалка: стик или →", "fishing: stick or →"),
@@ -788,8 +787,8 @@ pub(crate) fn action_name_sky(n: u32) -> Option<&'static str> {
 		1608 => tr("слоты: стик или ↓", "slots: stick or ↓"),
 		1600 => tr("правый стик / мышь", "right stick / mouse"),
 		1601 => tr("правый стик / колесо мыши", "right stick / mouse wheel"),
-		1602 => tr("кольцо команд: верх", "command ring: top"),
-		1603 => tr("кольцо команд: низ", "command ring: bottom"),
+		1602 => tr("кольцо команд: верх", "command ring: up"),
+		1603 => tr("кольцо команд: низ", "command ring: down"),
 		1604 => tr("кольцо команд: лево", "command ring: left"),
 		1605 => tr("кольцо команд: право", "command ring: right"),
 		_ => return None,

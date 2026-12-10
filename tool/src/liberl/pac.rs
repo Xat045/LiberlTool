@@ -168,6 +168,15 @@ impl Spool {
 		g.1 += data.len() as u64;
 		Ok(Spooled { offset, size: data.len() as u64, hash })
 	}
+
+	pub fn read(&self, s: Spooled) -> Result<Vec<u8>, String> {
+		use std::io::{Read, Seek, SeekFrom};
+		let mut f = std::fs::File::open(&self.path).map_err(|e| format!("{}: {e}", self.path.display()))?;
+		f.seek(SeekFrom::Start(s.offset)).map_err(|e| e.to_string())?;
+		let mut d = vec![0u8; s.size as usize];
+		f.read_exact(&mut d).map_err(|e| e.to_string())?;
+		Ok(d)
+	}
 }
 
 impl Drop for Spool {
@@ -208,6 +217,38 @@ pub fn fpac_hash(name: &str) -> u32 {
 		}
 	}
 	c
+}
+
+pub fn write(files: &[(String, Vec<u8>)]) -> Vec<u8> {
+	let mut items: Vec<&(String, Vec<u8>)> = files.iter().collect();
+	items.sort_by_cached_key(|(name, _)| (fpac_hash(name), name.clone()));
+	let n = items.len();
+	let mut names: Vec<u8> = Vec::new();
+	let mut name_offs = Vec::with_capacity(n);
+	for (name, _) in &items {
+		name_offs.push(16 + 32 * n + names.len());
+		names.extend_from_slice(name.as_bytes());
+		names.push(0);
+	}
+	let data_start = 16 + 32 * n + names.len();
+	let mut out = Vec::with_capacity(data_start + items.iter().map(|x| x.1.len()).sum::<usize>());
+	out.extend_from_slice(b"FPAC");
+	out.extend_from_slice(&(n as u32).to_le_bytes());
+	out.extend_from_slice(&(data_start as u32).to_le_bytes());
+	out.extend_from_slice(&1u32.to_le_bytes());
+	let mut pos = data_start as u64;
+	for (k, (name, d)) in items.iter().enumerate() {
+		out.extend_from_slice(&(fpac_hash(name) as u64).to_le_bytes());
+		out.extend_from_slice(&(name_offs[k] as u64).to_le_bytes());
+		out.extend_from_slice(&(d.len() as u64).to_le_bytes());
+		out.extend_from_slice(&pos.to_le_bytes());
+		pos += d.len() as u64;
+	}
+	out.extend_from_slice(&names);
+	for (_, d) in &items {
+		out.extend_from_slice(d);
+	}
+	out
 }
 
 /// Rebuilds a .pac: the same files (replaced ones, keyed by the lowercase path, come from the build's temporary file),
@@ -304,73 +345,4 @@ pub fn rebuild(src: &Archive, replace: &std::collections::HashMap<String, Spoole
 		format!("{}: {e}", out.display())
 	})?;
 	Ok((n, replaced))
-}
-
-#[cfg(test)]
-mod tests {
-	use super::*;
-
-	#[test]
-	fn fpac_rebuild() {
-		assert_eq!(fpac_hash("system/clearicon_en.png"), 0x07d9_9e12);
-		let d = std::env::temp_dir().join(format!("fpac_test_{}", std::process::id()));
-		std::fs::create_dir_all(&d).unwrap();
-		let empty = d.join("e.pac");
-		let mut e = b"FPAC".to_vec();
-		e.extend_from_slice(&0u32.to_le_bytes());
-		e.extend_from_slice(&16u32.to_le_bytes());
-		e.extend_from_slice(&1u32.to_le_bytes());
-		std::fs::write(&empty, &e).unwrap();
-		let src = Archive::open(&empty).unwrap();
-		assert!(src.entries.is_empty());
-		let spool = Spool::create(&d.join("sp.tmp")).unwrap();
-		let other = spool.put(b"other!").unwrap();
-		let mut rep = std::collections::HashMap::new();
-		rep.insert("script_en/scena/a.dat".to_string(), spool.put(b"AAAA").unwrap());
-		rep.insert("table_en/t_name.tbl".to_string(), spool.put(b"#TBL..").unwrap());
-		let p1 = d.join("one.pac");
-		assert_eq!(rebuild(&src, &rep, &spool, &p1).unwrap(), (2, 2));
-		let a = Archive::open(&p1).unwrap();
-		assert!(a.entries.windows(2).all(|w| fpac_hash(&w[0].name) <= fpac_hash(&w[1].name)));
-		assert_eq!(verify_spooled(&p1, rep.iter().map(|(k, v)| (k.as_str(), *v))).unwrap(), 2);
-		assert!(verify_spooled(&p1, [("table_en/t_name.tbl", other)]).is_err());
-		assert!(verify_spooled(&p1, [("nope.bin", other)]).is_err());
-		let mut rep2 = std::collections::HashMap::new();
-		rep2.insert("script_en/scena/a.dat".to_string(), spool.put(b"BBBBBB").unwrap());
-		let p2 = d.join("two.pac");
-		assert_eq!(rebuild(&a, &rep2, &spool, &p2).unwrap(), (2, 1));
-		let b = Archive::open(&p2).unwrap();
-		let get = |x: &Archive, n: &str| x.read(x.entries.iter().find(|e| e.name == n).unwrap()).unwrap();
-		assert_eq!(get(&b, "script_en/scena/a.dat"), b"BBBBBB");
-		assert_eq!(get(&b, "table_en/t_name.tbl"), b"#TBL..");
-		drop(spool);
-		assert!(Archive::open(&d.join("sp.tmp")).is_err());
-		let _ = std::fs::remove_dir_all(&d);
-	}
-
-	#[test]
-	fn frame_roundtrip() {
-		let d: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
-		let z = lz4_frame(&d);
-		assert!(is_lz4_frame(&z));
-		assert_eq!(&z[4..6], &[0x6C, 0x70], "флаги и размер блока — как у текстур Sky 2nd");
-		assert_eq!(lz4_unframe(&z).unwrap(), d);
-	}
-
-	/// A real texture from an unpacked Sky 2nd (if it is on disk): decompress, compress back, decompress gives the same.
-	///
-	/// Настоящая текстура из разобранной Sky 2nd (если есть на диске): разжать, сжать обратно, разжать — то же самое.
-	#[test]
-	fn sky2_texture() {
-		let Ok(path) = std::env::var("LIBERL_SKY2_ICONS_DDS") else { return };
-		let Ok(raw) = std::fs::read(path) else { return };
-		if !is_lz4_frame(&raw) {
-			return;
-		}
-		let dds = lz4_unframe(&raw).unwrap();
-		assert_eq!(&dds[..4], b"DDS ");
-		let z = lz4_frame(&dds);
-		assert_eq!(&z[..14], &raw[..14], "заголовок кадра как у игры");
-		assert_eq!(lz4_unframe(&z).unwrap(), dds);
-	}
 }

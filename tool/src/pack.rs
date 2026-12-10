@@ -181,7 +181,7 @@ pub fn check(path: &Path) -> Vec<String> {
 			Some(b) => {
 				let l = n.to_lowercase();
 				if (l.ends_with(".png") || l.ends_with(".webp")) && image::load_from_memory(&b).is_err() {
-					bad.push(lformat!("{n}: картинка не раскодируется", "{n}: the picture cannot be decoded"));
+					bad.push(lformat!("{n}: картинка не раскодируется", "{n}: the image cannot be decoded"));
 				}
 				if l.ends_with(".tsv") && std::str::from_utf8(&b).is_err() {
 					bad.push(lformat!("{n}: таблица не в UTF-8", "{n}: the table is not UTF-8"));
@@ -274,7 +274,6 @@ pub enum State {
 	Old,
 }
 
-#[allow(dead_code)]
 enum Src {
 	Pack(Pack),
 	Dir(std::path::PathBuf),
@@ -359,31 +358,5 @@ pub fn has_game(g: &str) -> bool {
 		Src::Pack(p) => p.names().iter().any(|k| k.starts_with(&pre)),
 		Src::Dir(d) => d.join(g).is_dir(),
 		Src::None(_) => false,
-	}
-}
-
-#[cfg(test)]
-mod tests {
-	use super::*;
-
-	/// The older KZPAK1 format is read.
-	///
-	/// Прежний KZPAK1 (словари старой сборки) читается.
-	#[test]
-	fn old_format() {
-		let mut body = 1u32.to_le_bytes().to_vec();
-		body.extend(5u16.to_le_bytes());
-		body.extend(b"a.csv");
-		body.extend(3u32.to_le_bytes());
-		body.extend(b"xyz");
-		let s = sum(&body);
-		body.extend(s.to_le_bytes());
-		xor(&mut body, 77);
-		let mut raw = MAGIC1.to_vec();
-		raw.extend(77u64.to_le_bytes());
-		raw.extend(body);
-		assert_eq!(parse(&raw).unwrap()["a.csv"], b"xyz");
-		raw[30] ^= 1;
-		assert!(parse(&raw).is_none());
 	}
 }

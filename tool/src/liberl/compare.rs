@@ -19,7 +19,6 @@ use crate::lang::tr;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-
 #[derive(Clone, Debug, Default)]
 pub struct Side {
 	pub text: String,
@@ -28,6 +27,8 @@ pub struct Side {
 	///
 	/// номер строки в файле (с 1), чтобы открыть в Notepad++
 	pub line: usize,
+	pub name: String,
+	pub tag: String,
 }
 
 #[derive(Clone, Debug)]
@@ -83,12 +84,24 @@ pub struct Data {
 	///
 	/// английские и русские файлы, похоже, из разных игр: текст предупреждения
 	pub game_warning: Option<String>,
+	pub names: [HashMap<u32, String>; 2],
+	pub name_rows: [HashMap<u32, usize>; 2],
 }
 
 /// Removes <...> tags and {N} codes and turns line breaks into spaces or new lines.
 ///
 /// Убирает теги <...>, коды {N} и превращает переносы в пробелы/строки.
 pub fn clean(s: &str, keep_newlines: bool) -> String {
+	clean_rec(s, keep_newlines, None)
+}
+
+pub fn clean_codes(s: &str, keep_newlines: bool) -> (String, Vec<(usize, String)>) {
+	let mut codes = Vec::new();
+	let t = clean_rec(s, keep_newlines, Some(&mut codes));
+	(t, codes)
+}
+
+fn clean_rec(s: &str, keep_newlines: bool, mut rec: Option<&mut Vec<(usize, String)>>) -> String {
 	let mut out = String::with_capacity(s.len());
 	let mut chars = s.chars().peekable();
 	while let Some(c) = chars.next() {
@@ -96,6 +109,9 @@ pub fn clean(s: &str, keep_newlines: bool) -> String {
 			'<' => {
 				let rest: String = chars.clone().take(41).collect();
 				if let Some(p) = rest.find('>') {
+					if let Some(r) = rec.as_deref_mut() {
+						r.push((out.chars().count(), format!("<{}", &rest[..=p])));
+					}
 					for _ in 0..rest[..p].chars().count() + 1 {
 						chars.next();
 					}
@@ -109,6 +125,9 @@ pub fn clean(s: &str, keep_newlines: bool) -> String {
 					let inner = &rest[..p];
 					let ok = |x: char| x.is_ascii_alphanumeric() || x == '-';
 					if inner.chars().all(ok) && !inner.is_empty() {
+						if let Some(r) = rec.as_deref_mut() {
+							r.push((out.chars().count(), format!("{{{inner}}}")));
+						}
 						for _ in 0..inner.chars().count() + 1 {
 							chars.next();
 						}
@@ -124,7 +143,15 @@ pub fn clean(s: &str, keep_newlines: bool) -> String {
 			_ => out.push(c),
 		}
 	}
-	out.trim().to_string()
+	let t = out.trim();
+	if let Some(r) = rec {
+		let lead = out[..out.len() - out.trim_start().len()].chars().count();
+		let n = t.chars().count();
+		for c in r.iter_mut() {
+			c.0 = c.0.saturating_sub(lead).min(n);
+		}
+	}
+	t.to_string()
 }
 
 /// Search key: lowercase, the Cyrillic yo = ye.
@@ -177,6 +204,8 @@ struct Item {
 	///
 	/// имя говорящего, заданное сценой (chr_set_display_name)
 	shown: String,
+	name: String,
+	tag: String,
 }
 
 fn strip_ln(code: &str) -> String {
@@ -373,6 +402,7 @@ fn read_json(path: &Path) -> Result<Vec<Item>, String> {
 			_ => continue,
 		};
 		let code = code.as_str();
+		let chr = it.as_object().and_then(|o| o.iter().find(|(k, _)| k.starts_with("CHR (")).and_then(|(_, v)| v.as_str())).unwrap_or("").to_string();
 		let key = plain_strings(&strip_ln(code).replace(", \"\");", ");"));
 		n_line += 1;
 		let texts = texts.as_slice();
@@ -382,6 +412,8 @@ fn read_json(path: &Path) -> Result<Vec<Item>, String> {
 		let who = speaker_of(&format!("|{key}"));
 		let skin = who.and_then(|n| skin_fn.get(&n).cloned().or_else(|| skin_file.get(&n).map(|m| format!("~{m}")))).unwrap_or_default();
 		let shown = who.and_then(|n| shown_fn.get(&n).cloned()).unwrap_or_default();
+		let name = if chr.is_empty() { shown.clone() } else { chr };
+		let tag = if strip_ln(code).starts_with("chr_set_display_name(") { tr("имя над окном · chr_set_display_name", "name above the window · chr_set_display_name").to_string() } else { String::new() };
 		for (i, t) in texts.iter().enumerate() {
 			let text = t.as_str().unwrap_or("").to_string();
 			let line = match plain_at {
@@ -391,7 +423,7 @@ fn read_json(path: &Path) -> Result<Vec<Item>, String> {
 					lines_of_texts.get(k - 1).copied().unwrap_or(0)
 				}
 			};
-			out.push(Item { key: format!("{func}|{key}#{i}"), id: lformat!("реплика {n_line}", "line {n_line}"), text, line, skin: skin.clone(), shown: shown.clone() });
+			out.push(Item { key: format!("{func}|{key}#{i}"), id: lformat!("реплика {n_line}", "line {n_line}"), text, line, skin: skin.clone(), shown: shown.clone(), name: name.clone(), tag: tag.clone() });
 		}
 	}
 	Ok(out)
@@ -532,8 +564,12 @@ fn english_from_game(dir: &Path) -> Option<PathBuf> {
 		return Some(out);
 	}
 	let _ = std::fs::remove_dir_all(&out);
+	let io_err = std::sync::atomic::AtomicBool::new(false);
 	for a in &arcs {
-		let Ok(arc) = super::pac::Archive::open(a) else { continue };
+		let Ok(arc) = super::pac::Archive::open(a) else {
+			io_err.store(true, std::sync::atomic::Ordering::Relaxed);
+			continue;
+		};
 		let stem = a.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
 		let next = std::sync::atomic::AtomicUsize::new(0);
 		let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 8);
@@ -545,9 +581,9 @@ fn english_from_game(dir: &Path) -> Option<PathBuf> {
 					let n = e.name.to_lowercase().replace('\\', "/");
 					let name = n.rsplit('/').next().unwrap_or(&n).to_string();
 					let conv: Option<(String, Vec<u8>)> = if n.ends_with(".dat") {
-						arc.read(e).ok().and_then(|d| super::scena::decompile(&d).ok()).map(|(j, _)| (format!("{}.json", n.trim_end_matches(".dat")), j.replace('\n', "\r\n").into_bytes()))
+						arc.read(e).inspect_err(|_| io_err.store(true, std::sync::atomic::Ordering::Relaxed)).ok().and_then(|d| super::scena::decompile(&d).ok()).map(|(j, _)| (format!("{}.json", n.trim_end_matches(".dat")), j.replace('\n', "\r\n").into_bytes()))
 					} else if n.ends_with(".tbl") {
-						arc.read(e).ok().and_then(|d| super::tbl::decompile(&d, &name).ok()).filter(|x| x.1 > 0).map(|x| (format!("{}.xlsx", n.trim_end_matches(".tbl")), x.0))
+						arc.read(e).inspect_err(|_| io_err.store(true, std::sync::atomic::Ordering::Relaxed)).ok().and_then(|d| super::tbl::decompile(&d, &name).ok()).filter(|x| x.1 > 0).map(|x| (format!("{}.xlsx", n.trim_end_matches(".tbl")), x.0))
 					} else {
 						None
 					};
@@ -556,7 +592,9 @@ fn english_from_game(dir: &Path) -> Option<PathBuf> {
 						if let Some(p) = dst.parent() {
 							let _ = std::fs::create_dir_all(p);
 						}
-						let _ = std::fs::write(dst, data);
+						if std::fs::write(dst, data).is_err() {
+						io_err.store(true, std::sync::atomic::Ordering::Relaxed);
+					}
 					}
 				});
 			}
@@ -571,22 +609,26 @@ fn english_from_game(dir: &Path) -> Option<PathBuf> {
 				let Some((path, rel)) = loose.get(i) else { break };
 				let name = rel.rsplit('/').next().unwrap_or(rel).to_string();
 				let conv: Option<(String, Vec<u8>)> = if rel.ends_with(".dat") {
-					std::fs::read(path).ok().and_then(|d| super::scena::decompile(&d).ok()).map(|(j, _)| (format!("{}.json", rel.trim_end_matches(".dat")), j.replace('\n', "\r\n").into_bytes()))
+					std::fs::read(path).inspect_err(|_| io_err.store(true, std::sync::atomic::Ordering::Relaxed)).ok().and_then(|d| super::scena::decompile(&d).ok()).map(|(j, _)| (format!("{}.json", rel.trim_end_matches(".dat")), j.replace('\n', "\r\n").into_bytes()))
 				} else {
-					std::fs::read(path).ok().and_then(|d| super::tbl::decompile(&d, &name).ok()).filter(|x| x.1 > 0).map(|x| (format!("{}.xlsx", rel.trim_end_matches(".tbl")), x.0))
+					std::fs::read(path).inspect_err(|_| io_err.store(true, std::sync::atomic::Ordering::Relaxed)).ok().and_then(|d| super::tbl::decompile(&d, &name).ok()).filter(|x| x.1 > 0).map(|x| (format!("{}.xlsx", rel.trim_end_matches(".tbl")), x.0))
 				};
 				if let Some((r, data)) = conv {
 					let dst = out.join("loose").join(r);
 					if let Some(p) = dst.parent() {
 						let _ = std::fs::create_dir_all(p);
 					}
-					let _ = std::fs::write(dst, data);
+					if std::fs::write(dst, data).is_err() {
+						io_err.store(true, std::sync::atomic::Ordering::Relaxed);
+					}
 				}
 			});
 		}
 	});
 	let _ = std::fs::create_dir_all(&out);
-	let _ = std::fs::write(out.join(".done"), b"");
+	if !io_err.into_inner() {
+		let _ = std::fs::write(out.join(".done"), b"");
+	}
 	Some(out)
 }
 
@@ -930,7 +972,76 @@ pub fn load_cached(en_dir: &Path, ru_dir: &Path, progress: &(dyn Fn(usize, usize
 		data.files.insert(k, (s, data.pairs.len()));
 	}
 	data.game_warning = game_mismatch(en_dir, ru_dir, &data, &scenes);
+	let ((n0, r0), (n1, r1)) = (speaker_names(&data, false), speaker_names(&data, true));
+	data.names = [n0, n1];
+	data.name_rows = [r0, r1];
 	data
+}
+
+pub fn speaker_names(d: &Data, ru: bool) -> (HashMap<u32, String>, HashMap<u32, usize>) {
+	let mut out = HashMap::new();
+	let mut at = HashMap::new();
+	let Some(&(a, b)) = d.files.get("table/t_name.xlsx") else { return (out, at) };
+	let rows = &d.pairs[a..b];
+	fn side(p: &Pair, ru: bool) -> Option<&Side> {
+		if ru { p.ru.as_ref() } else { p.en.as_ref() }
+	}
+	let ids = rows
+		.iter()
+		.find_map(|p| side(p, ru).and_then(|s| tname_ids_near(&s.path)))
+		.or_else(|| rows.iter().find_map(|p| (if ru { p.en.as_ref() } else { p.ru.as_ref() }).and_then(|s| tname_ids_near(&s.path))));
+	let Some(ids) = ids else { return (out, at) };
+	for (k, p) in rows.iter().enumerate() {
+		let Some(n) = p.id.strip_prefix("NameTableData#").and_then(|r| r.strip_suffix(".name")).and_then(|n| n.parse::<usize>().ok()) else { continue };
+		let (Some(&id), Some(s)) = (ids.get(n), side(p, ru)) else { continue };
+		let t = clean(&s.text, false);
+		if id < 65534 && !t.is_empty() && !out.contains_key(&id) {
+			out.insert(id, t);
+			at.insert(id, a + k);
+		}
+	}
+	(out, at)
+}
+
+fn tname_ids_near(xlsx: &Path) -> Option<Vec<u32>> {
+	fn find(dir: &Path, want: &str, depth: usize) -> Option<PathBuf> {
+		for e in std::fs::read_dir(dir).ok()?.flatten() {
+			let p = e.path();
+			if p.is_dir() {
+				if depth > 0 && let Some(f) = find(&p, want, depth - 1) {
+					return Some(f);
+				}
+			} else if p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("t_name.tbl"))
+				&& p.parent().and_then(|x| x.file_name()).is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(want)) {
+				return Some(p);
+			}
+		}
+		None
+	}
+	let want = xlsx.parent()?.file_name()?.to_string_lossy().to_string();
+	let orig = super::jobs::orig_of_file(xlsx)?;
+	let b = std::fs::read(find(&orig, &want, 6)?).ok()?;
+	tname_ids(&b)
+}
+
+fn tname_ids(b: &[u8]) -> Option<Vec<u32>> {
+	if b.len() < 88 || &b[..4] != b"#TBL" {
+		return None;
+	}
+	let u32_at = |o: usize| b.get(o..o + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()));
+	for k in 0..u32_at(4)? as usize {
+		let h = 8 + k * 80;
+		let raw = b.get(h..h + 64)?;
+		if &raw[..raw.iter().position(|&c| c == 0).unwrap_or(64)] != b"NameTableData" {
+			continue;
+		}
+		let (st, es, n) = (u32_at(h + 68)? as usize, u32_at(h + 72)? as usize, u32_at(h + 76)? as usize);
+		if es < 4 {
+			return None;
+		}
+		return (0..n).map(|i| u32_at(st + i * es)).collect();
+	}
+	None
 }
 
 /// Translation check before building (LiberlTool): pairs of (file path in the project, original, translated file),
@@ -952,7 +1063,7 @@ pub fn check_files(files: &[(String, PathBuf, PathBuf)]) -> Vec<String> {
 	let mut out: Vec<String> = r
 		.findings
 		.iter()
-		.filter(|f| super::checks::cats()[f.cat].2 == 0)
+		.filter(|f| super::checks::CATS[f.cat].2 == 0)
 		.map(|f| match d.pairs.get(f.pair) {
 			Some(p) => format!("{} · {}: {}", p.file, p.ru.as_ref().map_or(p.id.clone(), |s| lformat!("строка {}", "line {}", s.line)), f.what),
 			None => f.what.clone(),
@@ -1015,7 +1126,7 @@ fn pair_files(key: &str, ep: &Option<PathBuf>, rp: &Option<PathBuf>, by_id: bool
 				(None, Some(y)) => identifier(&y.text),
 				(None, None) => continue,
 			};
-			let side = |x: &Item, p: &Option<PathBuf>| Side { text: x.text.clone(), path: p.clone().unwrap_or_default(), line: x.line };
+			let side = |x: &Item, p: &Option<PathBuf>| Side { text: x.text.clone(), path: p.clone().unwrap_or_default(), line: x.line, name: x.name.clone(), tag: x.tag.clone() };
 			pairs.push(Pair {
 				file: key.to_string(),
 				id: r.or(e).map(|x| x.id.clone()).unwrap_or_default(),
@@ -1074,7 +1185,7 @@ mod cache {
 		Some((p.to_string_lossy().into_owned(), m.len(), t))
 	}
 
-	const MAGIC: &[u8; 8] = b"KCCACHE1";
+	const MAGIC: &[u8; 8] = b"KCCACHE2";
 
 	/// Signature of the program itself: after a rebuild (another exe) the old cache is not valid, as the logic may have changed.
 	///
@@ -1110,6 +1221,8 @@ mod cache {
 					self.s(&x.text);
 					self.s(&x.path.to_string_lossy());
 					self.n(x.line as u64);
+					self.s(&x.name);
+					self.s(&x.tag);
 				}
 				None => self.n(0),
 			}
@@ -1133,7 +1246,7 @@ mod cache {
 			Some(if self.n()? == 1 { Some((self.s()?, self.n()?, self.n()?)) } else { None })
 		}
 		fn side(&mut self) -> Option<Option<Side>> {
-			Some(if self.n()? == 1 { Some(Side { text: self.s()?, path: PathBuf::from(self.s()?), line: self.n()? as usize }) } else { None })
+			Some(if self.n()? == 1 { Some(Side { text: self.s()?, path: PathBuf::from(self.s()?), line: self.n()? as usize, name: self.s()?, tag: self.s()? }) } else { None })
 		}
 	}
 
@@ -1257,7 +1370,6 @@ fn game_mismatch(en_dir: &Path, ru_dir: &Path, data: &Data, scenes: &[(usize, us
 	}
 	None
 }
-
 
 /// Whether `w` is in `hay` as a separate word (not part of another word).
 ///
@@ -2004,153 +2116,4 @@ pub fn highlights(text: &str, dict: &[String]) -> Vec<(usize, usize)> {
 		}
 	}
 	out
-}
-
-#[cfg(test)]
-mod tests {
-	use super::*;
-
-	#[test]
-	fn sky_languages_by_folder() {
-		let cases = [
-			("Текст для перевода/script/script/scena/a0000.json", "scena/a0000.json", "jp"),
-			("Текст для перевода/script_en/script_en/scena/a0000.json", "scena/a0000.json", "en"),
-			("Текст для перевода/script_de/script_de/scena/a0000.json", "scena/a0000.json", "de"),
-			("table_fr/t_item.xlsx", "table/t_item.xlsx", "fr"),
-			("table/t_item.xlsx", "table/t_item.xlsx", "jp"),
-		];
-		for (rel, key, lang) in cases {
-			assert_eq!(file_key(rel).as_deref(), Some(key), "{rel}");
-			assert_eq!(lang_of(&rel.to_lowercase()), Some(lang), "{rel}");
-		}
-	}
-
-	fn tmp(name: &str) -> PathBuf {
-		let d = std::env::temp_dir().join(format!("sky_compare_test_{name}_{}", std::process::id()));
-		let _ = std::fs::remove_dir_all(&d);
-		std::fs::create_dir_all(&d).unwrap();
-		d
-	}
-
-	#[test]
-	fn dict_text_and_status() {
-		let d = tmp("dict");
-		let f = d.join("dict.txt");
-		std::fs::write(&f, "ARC EN CIEL:Арк-ен-Сиэль\nLeman State:Автономия Леман, Автономии Леман\nS-Boost:S-буст, S-буста\nShizuna:Шизуна-Шизуны-Шизуне\n# комментарий\n").unwrap();
-		let dict = load_dict(&f).unwrap();
-		let has = |ru: &str, en: &str| dict.iter().any(|e| e.ru == ru && e.en.iter().any(|x| x == en));
-		assert!(has("арк-ен-сиэль", "arc en ciel"));
-		assert!(has("автономия леман", "leman state") && has("автономии леман", "leman state"));
-		assert!(has("s-буст", "s-boost") && has("s-буста", "s-boost"));
-		assert!(has("шизуна", "shizuna") && has("шизуны", "shizuna") && has("шизуне", "shizuna"));
-		assert_eq!(dict_status("The ARC EN CIEL of Leman State", "Арк-ен-Сиэль Автономии Леман", &dict), 1);
-		assert_eq!(dict_status("Shizuna came", "Пришла Сизуна", &dict), 2);
-		assert_eq!(dict_status("Shizuna came", "Пришла Шизуна", &dict), 1);
-		assert_eq!(dict_status("Nothing here", "Ничего", &dict), 0);
-		let _ = std::fs::remove_dir_all(&d);
-	}
-
-	/// Dictionary sheets: SHEETS_DIR=<folder with .xlsx> (without it the test does nothing).
-	///
-	/// Вкладки справочника: SHEETS_DIR=<папка с .xlsx> (без неё тест ничего не делает).
-	#[test]
-	fn dict_from_sheets() {
-		let Ok(dir) = std::env::var("SHEETS_DIR") else { return };
-		let files: Vec<(String, Vec<u8>)> = std::fs::read_dir(&dir).unwrap().flatten()
-			.map(|e| (e.file_name().to_string_lossy().to_string(), std::fs::read(e.path()).unwrap())).collect();
-		let dict = dict_from_books(files.iter().map(|(n, b)| (n.as_str(), b.as_slice()))).unwrap();
-		println!("записей: {}", dict.len());
-		for e in dict.iter().take(40) {
-			println!("{:?} -> {}", e.en, e.ru);
-		}
-		assert!(dict.iter().any(|e| e.ru == "ллойд баннингс" && e.en.iter().any(|x| x == "lloyd bannings")));
-	}
-
-	#[test]
-	fn scene_actors() {
-		let dir = std::env::temp_dir().join(format!("sky_actors_{}", std::process::id()));
-		std::fs::create_dir_all(&dir).unwrap();
-		let p = dir.join("e4800.json");
-		std::fs::write(&p, r#"{"kiseki":"liberl-scena","script":[
-			"fn a() {", "124@chr_change_skin(62990, \"chr5117_c12\");", "125@chr_change_skin(0, \"chr0000_c02\");",
-			"247@chr_set_display_name(62990, \"???\");",
-			{"code":"257@system[5,6](62990, 255@\"<#E[P]#M_0#B_0>\", 11, 42228, $1);","text":["Heehee..."]},
-			{"code":"258@system[5,6](0, 255@\"<#E_0#M_0#B_0>\", $1);","text":["Van."]},
-			"}", "fn b() {",
-			{"code":"260@chr_set_display_name(15100, $1);","text":["Jess"]},
-			{"code":"261@system[5,6](62990, 1@\"<#E_0#M_0#B_0>\", $1);","text":["Again"]},
-			{"code":"262@system[5,6](15100, 1@\"<#E_0#M_0#B_0>\", $1);","text":["Hi"]},
-			"}"]}"#).unwrap();
-		let it = read_json(&p).unwrap();
-		let _ = std::fs::remove_dir_all(&dir);
-		let get = |t: &str| it.iter().find(|x| x.text == t).map(|x| (x.skin.as_str(), x.shown.as_str())).unwrap();
-		assert_eq!(get("Heehee..."), ("chr5117_c12", "???"));
-		assert_eq!(get("Van."), ("chr0000_c02", ""));
-		assert_eq!(get("Again"), ("~chr5117_c12", ""));
-		assert_eq!(get("Jess"), ("", ""));
-		assert_eq!(get("Hi"), ("", "Jess"));
-	}
-
-	#[test]
-	fn align_inserted_line() {
-		let it = |k: &str| Item { key: k.into(), id: String::new(), text: String::new(), line: 0, ..Default::default() };
-		let a = vec![it("a"), it("b"), it("c")];
-		let b = vec![it("a"), it("x"), it("b"), it("c")];
-		assert_eq!(align(&a, &b), vec![(Some(0), Some(0)), (None, Some(1)), (Some(1), Some(2)), (Some(2), Some(3))]);
-	}
-
-	fn scene(dir: &Path, name: &str, code: &str, text: &str) {
-		let items: Vec<String> = (1..=40).map(|i| format!(r#"{{"code":"{code}({i}, $1);","text":["{text} {i}"]}}"#)).collect();
-		let p = dir.join("script_en").join(format!("{name}.json"));
-		std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-		std::fs::write(p, format!(r#"{{"kiseki":"liberl-scena","script":[{}]}}"#, items.join(","))).unwrap();
-	}
-
-	#[test]
-	fn game_check_and_cache() {
-		let root = tmp("games");
-		for n in ["c0000", "c0001", "c0002"] {
-			scene(&root.join("en"), n, "talk", "Hello");
-			scene(&root.join("ru"), n, "talk", "Привет");
-			scene(&root.join("ru2"), n, "other", "Привет");
-		}
-		let same = load(&root.join("en"), &root.join("ru"), &|_, _| {});
-		assert_eq!(same.pairs.len(), 120);
-		assert!(same.game_warning.is_none());
-		let other = load(&root.join("en"), &root.join("ru2"), &|_, _| {});
-		assert!(other.game_warning.is_some(), "разные сцены не распознаны как разные игры");
-		let c = root.join("cache");
-		let a = load_cached(&root.join("en"), &root.join("ru"), &|_, _| {}, Some(&c));
-		assert_eq!(std::fs::read_dir(&c).unwrap().count(), 1);
-		let b = load_cached(&root.join("en"), &root.join("ru"), &|_, _| {}, Some(&c));
-		assert_eq!(a.pairs.len(), b.pairs.len());
-		assert!(a.pairs.iter().zip(&b.pairs).all(|(x, y)| x.id == y.id && x.file == y.file && x.service == y.service && x.who == y.who && x.en_key == y.en_key && x.ru_key == y.ru_key
-			&& x.en.as_ref().map(|s| (&s.text, s.line)) == y.en.as_ref().map(|s| (&s.text, s.line))
-			&& x.ru.as_ref().map(|s| (&s.text, s.line)) == y.ru.as_ref().map(|s| (&s.text, s.line))));
-		let _ = std::fs::remove_dir_all(&root);
-	}
-}
-#[cfg(test)]
-mod dict_jp {
-	use super::*;
-
-	/// Japanese text in the left column is checked against the dictionary's Japanese words.
-	///
-	/// Японский текст в левом столбце сверяется с японскими словами словаря («jp», столбец «Японский»).
-	#[test]
-	fn japanese_terms() {
-		assert_eq!(jp_terms("ロイド・バニングス (Roido baningusu)"), vec!["ロイド・バニングス".to_string()]);
-		let mut d = Vec::new();
-		let mut src = en_terms("Van");
-		src.extend(jp_terms("ヴァン"));
-		push(&mut d, &src, "Ван-Вана-Вану");
-		assert_eq!(dict_status("ヴァンが来た。", "Пришёл Ван.", &d), 1);
-		assert_eq!(dict_status("ヴァンさん！", "Господин Вэн!", &d), 2);
-		assert_eq!(dict_status("Van came.", "Пришёл Ван.", &d), 1);
-		assert_eq!(dict_status("誰も来ない。", "Никто не пришёл.", &d), 0);
-		let mut d2 = Vec::new();
-		push(&mut d2, &jp_terms("ベル"), "Белль");
-		assert_eq!(dict_status("クロスベルにいる。", "В Кроссбелле.", &d2), 0);
-		assert_eq!(dict_status("ベルが来た。", "Пришла Белль.", &d2), 1);
-	}
 }

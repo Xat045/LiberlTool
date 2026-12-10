@@ -8,6 +8,7 @@ use crate::{leprintln, lformat, lprintln};
 use crate::lang::tr;
 pub mod game;
 pub mod dds;
+pub mod fnt;
 pub mod jobs;
 pub mod pac;
 pub mod scena;

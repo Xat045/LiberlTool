@@ -6,3 +6,9 @@ pub mod liberl;
 pub mod pack;
 pub mod lang;
 pub mod error_log;
+pub mod crash;
+pub mod ttf_glyphs;
+pub mod pack_build;
+
+#[global_allocator]
+static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;

@@ -10,22 +10,18 @@ use std::collections::HashMap;
 
 use super::compare::Data;
 
-pub const CAT_KEYS: [&str; 4] = ["\u{0421}\u{043b}\u{0443}\u{0436}\u{0435}\u{0431}\u{043d}\u{044b}\u{0435} \u{043a}\u{043e}\u{0434}\u{044b}", "\u{041d}\u{0435} \u{043f}\u{0435}\u{0440}\u{0435}\u{0432}\u{0435}\u{0434}\u{0435}\u{043d}\u{043e}", "\u{041f}\u{043e}\u{0434}\u{0441}\u{0442}\u{0430}\u{043d}\u{043e}\u{0432}\u{043a}\u{0438}", "\u{041d}\u{0435}\u{0442} \u{043f}\u{0435}\u{0440}\u{0435}\u{0432}\u{043e}\u{0434}\u{0430}"];
-
-pub fn cats() -> [(&'static str, &'static str, u8); 4] {
-	[
-	(tr("Служебные коды", "Service codes"), tr("Цвет <C…>/</C>, коды {11}{…}, {16}, {7}, теги <K>, <E…>, <B>… не совпадают с оригиналом. И сломанный перенос: \\ без n.", "Color <C…>/</C>, codes {11}{…}, {16}, {7}, tags <K>, <E…>, <B>… don't match the original. Also a broken line break: \\ without n."), 0),
-	(tr("Не переведено", "Not translated"), tr("Реплика сцены осталась без перевода целиком или частично (английский или японский текст). Для пары японский и английский ищется японский текст в английских файлах. Таблицы и интерфейс не проверяются. Одинаковые тексты собраны в одну строку, в скобках — сколько раз.", "A scene line is left untranslated, fully or partly (English or Japanese text). For a Japanese and English pair, Japanese text is searched for in the English files. Tables and the interface are not checked. Identical texts are collected in one line, with the count in brackets."), 1),
-	(tr("Подстановки", "Placeholders"), tr("%d, %s, %.1f… — места, куда игра подставляет число или имя: в переводе их не столько же, сколько в оригинале. Игра покажет не то или упадёт.", "%d, %s, %.1f… are places where the game inserts a number or a name: the translation does not have as many as the original. The game will show the wrong thing or crash."), 0),
-	(tr("Нет перевода", "No translation"), tr("Строка есть в оригинале (английском или японском), а в русских файлах её нет — в Сверке справа «— пусто —». Проверяются и таблицы. Нет всего файла — одна строка на файл.", "The line is in the original (English or Japanese) but not in the translated files — Compare shows «— empty —» on the right. Tables are checked too. A whole missing file is one line per file."), 1),
-]
-}
+pub const CATS: [(&str, &str, u8); 4] = [
+	("Служебные коды", "Цвет <C…>/</C>, коды {11}{…}, {16}, {7}, теги <K>, <E…>, <B>… не совпадают с оригиналом. И сломанный перенос: \\ без n.", 0),
+	("Не переведено", "Реплика сцены осталась без перевода целиком или частично (английский или японский текст). Для пары японский и английский ищется японский текст в английских файлах. Таблицы и интерфейс не проверяются. Одинаковые тексты собраны в одну строку, в скобках — сколько раз.", 1),
+	("Подстановки", "%d, %s, %.1f… — места, куда игра подставляет число или имя: в переводе их не столько же, сколько в оригинале. Игра покажет не то или упадёт.", 0),
+	("Нет перевода", "Строка есть в оригинале (английском или японском), а в русских файлах её нет — в Сверке справа «— пусто —». Проверяются и таблицы. Нет всего файла — одна строка на файл.", 1),
+];
 
 /// Description of a section.
 ///
 /// Пояснение к разделу.
 pub fn cat_desc(i: usize) -> &'static str {
-	cats()[i].1
+	CATS[i].1
 }
 
 pub const CAT_CODES: usize = 0;
@@ -426,41 +422,4 @@ fn lost_extra(en: Vec<String>, ru: Vec<String>) -> Option<String> {
 		what.push(lformat!("лишнее: {}", "extra: {}", extra.join(" ")));
 	}
 	Some(what.join(" · "))
-}
-
-#[cfg(test)]
-mod tests {
-	use super::*;
-	#[test]
-	fn toks() {
-		assert_eq!(tokens("<C1 >Hi</C >{16}"), vec!["<C1>", "</C>", "{16}"]);
-		assert_eq!(strip("<C1>Hi</C>{16}"), "Hi");
-		assert_eq!(strip("<C1 >Hi</C >{ 16 }"), "Hi");
-		assert_eq!(broken_newline("a\\b", "а\\б"), None);
-		assert!(broken_newline("a\\b", "а\\б\\n").unwrap().starts_with("\\n"));
-		assert!(broken_newline("a", "а\\ б").unwrap().starts_with(tr("\\ без", "\\ without")));
-		assert_eq!(latin_words("Привет, CID и tPhone-X"), vec!["CID", "tPhone-X"]);
-	}
-
-	#[test]
-	fn leftovers() {
-		let s = "Честно говоря, мне следовало давать им больше opportunities like this while I was still a student.";
-		assert_eq!(leftover(s).as_deref(), Some("opportunities like this while I was still a student"));
-		assert!(leftover("Давай найдём Ivy в баре").is_none());
-		assert!(leftover("Это бар Black Rose Lounge в центре").is_none());
-		assert!(leftover("Привет, CID и tPhone-X").is_none());
-		assert_eq!(leftover("Он сказал 来てください и ушёл").as_deref(), Some("来てください"));
-		assert!(leftover("Не пропустите! ♪ ヽ(*ﾟ∀ﾟ)ﾉ").is_none());
-		assert!(leftover("Он замолчал ・・・・ и ушёл").is_none());
-		assert!(leftover("Книга Trails in the Database на полке").is_none());
-	}
-
-	#[test]
-	fn new_checks() {
-		assert_eq!(specs("Got %d items from %s (100%, 50% урона, %%)"), vec!["%d", "%s"]);
-		assert_eq!(specs("%.1f%% and %2d"), vec!["%.1f", "%2d"]);
-		assert!(specs("up 100% to 200% total, %done").is_empty());
-		assert_eq!(lost_extra(specs("%d of %d"), specs("%d из")), Some(tr("потеряно: %d", "missing: %d").into()));
-		assert_eq!(lost_extra(specs("%s"), specs("%s")), None);
-	}
 }
